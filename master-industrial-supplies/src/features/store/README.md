@@ -34,8 +34,28 @@ Only clear the cart after the backend confirms success. Add pending/error/retry 
 mutation and replace demo-only messaging once real submission is enabled.
 
 Illustrations are category icons, not product photography. Replace them and sample specs,
-prices, stock and brand names with validated catalog data before launch. Accounts, quotes,
-online payments and business-information pages are not implemented in this storefront scope.
+prices, stock and brand names with validated catalog data before launch.
+
+## Additional frontend pages
+
+Company pages (`../company/CompanyPages.tsx`): `/about`, `/services`, `/faq`, `/contact`.
+Customer support pages (`../company/SupportPages.tsx`):
+- `/account`: sign-in, registration and password-reset previews. No authentication occurs;
+  passwords are never stored and form fields are reset on preview completion.
+- `/quote`: manual project requirements, optional cart-reference import and editable preview.
+- `/delivery`, `/returns`, `/privacy`, `/terms`: informational/demo notices. Commercial
+  policies and verified business contact details must be approved before a live launch.
+
+All forms are local demos. No enquiries, quotes, payments or accounts are submitted to an
+API. Contact/quote drafts stay in page memory or uncontrolled fields and disappear when
+leaving the page. Replace the explicit preview submission boundaries with services and
+React Query mutations when endpoints exist, including pending, failure and retry states.
+Never put passwords in URLs or browser storage. Use server-managed sessions for real auth,
+secure password-reset tokens and appropriate validation/rate limiting on the backend.
+
+`SiteHeader` and `SiteFooter` in `ui.tsx` are shared by the homepage and all content pages,
+including a native mobile menu, account/quote links and keyboard skip navigation. Both
+languages are supported. Only language and cart contents are written to localStorage.
 
 ## Checks
 

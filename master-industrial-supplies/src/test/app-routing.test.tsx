@@ -14,6 +14,16 @@ describe("App routing", () => {
     "/product/safety-helmet",
     "/cart",
     "/checkout",
+    "/about",
+    "/services",
+    "/contact",
+    "/faq",
+    "/account",
+    "/quote",
+    "/delivery",
+    "/returns",
+    "/privacy",
+    "/terms",
   ])("matches a page for %s instead of falling back to not found", (path) => {
     const router = createRouter({
       routeTree,

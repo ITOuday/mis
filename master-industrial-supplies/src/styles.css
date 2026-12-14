@@ -136,3 +136,19 @@
   & > * { position: relative; z-index: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .marquee, .rise { animation: none; } }
+
+/* Consistent keyboard and small-screen behaviour across the storefront. */
+@layer base {
+  button:not(:disabled), summary, select { cursor: pointer; }
+  :where(a, button, summary, input, select, textarea):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  input, select, textarea { min-width: 0; }
+  [hidden] { display: none !important; }
+  main { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+  .card-lift:hover { transform: none; }
+}

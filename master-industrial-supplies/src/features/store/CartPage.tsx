@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { catalogService, type Product } from "./catalog";
+import { catalogService } from "./catalog";
 import { useStore } from "./state";
 import { StoreShell, Empty, Money, icons, button, panel, useText } from "./ui";
 
@@ -207,17 +207,28 @@ export function CartPage() {
               {text("Continue shopping", "متابعة التسوق")}
             </a>
           </div>
-          <OrderSummary subtotal={subtotal}>
-            {invalid ? (
-              <button className={`${button} w-full`} disabled>
-                {text("Update cart to continue", "حدّث السلة للمتابعة")}
-              </button>
-            ) : (
-              <a href="/checkout" className={`${button} w-full`}>
-                {text("Proceed to checkout", "المتابعة لإتمام الطلب")}
-              </a>
-            )}
-          </OrderSummary>
+          <div className="space-y-4">
+            <OrderSummary subtotal={subtotal}>
+              {invalid ? (
+                <button className={`${button} w-full`} disabled>
+                  {text("Update cart to continue", "حدّث السلة للمتابعة")}
+                </button>
+              ) : (
+                <a href="/checkout" className={`${button} w-full`}>
+                  {text("Proceed to checkout", "المتابعة لإتمام الطلب")}
+                </a>
+              )}
+            </OrderSummary>
+            <a
+              href="/quote"
+              className="block border bg-card p-4 text-center text-sm font-semibold hover:border-primary"
+            >
+              {text(
+                "Need a project quote? Prepare a request",
+                "تحتاج عرض سعر لمشروعك؟ جهّز طلبك",
+              )}
+            </a>
+          </div>
         </div>
       )}
     </StoreShell>

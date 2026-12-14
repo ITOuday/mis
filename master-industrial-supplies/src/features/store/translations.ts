@@ -9,16 +9,16 @@ export const T = {
     heroTag: "B2B supplier · Libya",
     heroTitle: ["Equip your business.", "Master every job."],
     heroText:
-      "Industrial tools, safety gear, storage and workplace equipment — delivered across Libya.",
+      "Industrial tools, safety gear, storage and workplace equipment — organised for businesses in Libya.",
     shop: "Shop now",
     quote: "Request a quote",
     cats: "Shop by category",
     promos: "This week's deals",
     perks: [
-      ["Nationwide delivery", "Tripoli, Benghazi, Misrata & more"],
-      ["Certified quality", "CE & ISO compliant products"],
-      ["Expert advice", "Dedicated B2B advisors"],
-      ["Pay on invoice", "Professional accounts"],
+      ["Delivery planning", "Confirm your destination & timing"],
+      ["Product information", "Review references & specifications"],
+      ["Product enquiries", "Prepare your requirements"],
+      ["Quote requests", "Preview a project supply brief"],
     ],
     catList: [
       "Measurement & Control",
@@ -83,10 +83,10 @@ export const T = {
       "Volume pricing, invoice payment and a dedicated advisor for your company.",
     proCta: "Create account",
     stats: [
-      ["10K+", "Products"],
-      ["8", "Expert categories"],
-      ["48h", "Delivery in major cities"],
-      ["24/7", "Online ordering"],
+      ["8", "Product departments"],
+      ["EN/AR", "Bilingual browsing"],
+      ["B2B", "Professional focus"],
+      ["Local", "Browser-saved cart"],
     ],
     ticker: [
       "Measurement",
@@ -110,16 +110,16 @@ export const T = {
     heroTag: "مورّد للشركات · ليبيا",
     heroTitle: ["جهّز عملك.", "وأتقن كل مهمة."],
     heroText:
-      "أدوات صناعية، معدات سلامة، تخزين وتجهيزات مكاتب — توصيل إلى كل ليبيا.",
+      "أدوات صناعية ومعدات سلامة وتخزين وتجهيزات أماكن العمل — للشركات في ليبيا.",
     shop: "تسوّق الآن",
     quote: "اطلب عرض سعر",
     cats: "تسوّق حسب القسم",
     promos: "عروض هذا الأسبوع",
     perks: [
-      ["توصيل لكل المدن", "طرابلس، بنغازي، مصراتة وغيرها"],
-      ["جودة معتمدة", "منتجات مطابقة لمعايير CE و ISO"],
-      ["استشارة خبراء", "مستشارون مخصصون للشركات"],
-      ["الدفع بالفاتورة", "حسابات للمهنيين"],
+      ["تخطيط التوصيل", "تأكيد الوجهة والموعد"],
+      ["معلومات المنتجات", "مراجعة المراجع والمواصفات"],
+      ["استفسارات المنتجات", "جهّز متطلباتك"],
+      ["طلبات عروض الأسعار", "عاين متطلبات توريد مشروعك"],
     ],
     catList: [
       "القياس والتحكم",
@@ -173,10 +173,10 @@ export const T = {
     proText: "أسعار الكميات، الدفع بالفاتورة ومستشار مخصص لشركتك.",
     proCta: "إنشاء حساب",
     stats: [
-      ["+10K", "منتج"],
-      ["8", "أقسام متخصصة"],
-      ["48س", "توصيل للمدن الكبرى"],
-      ["24/7", "طلب أونلاين"],
+      ["8", "أقسام المنتجات"],
+      ["EN/AR", "تصفح بلغتين"],
+      ["B2B", "للشركات والمهنيين"],
+      ["محلي", "سلة محفوظة في المتصفح"],
     ],
     ticker: [
       "القياس",

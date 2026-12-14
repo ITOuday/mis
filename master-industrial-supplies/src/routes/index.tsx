@@ -1,18 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  Search,
-  ShoppingCart,
-  User,
-  Phone,
   Truck,
   ShieldCheck,
   Headset,
   FileText,
-  Menu,
-  Globe,
   HardHat,
   Wrench,
-  Package,
   Warehouse,
   Zap,
   Gauge,
@@ -23,7 +16,6 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { CategoryCard } from "@/components/CategoryCard";
-import logo from "@/assets/mis_logo.jpg.asset.json";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -32,7 +24,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Industrial, safety and workplace supplies for businesses across Libya. Fast delivery, quotes for professionals.",
+          "Browse industrial, safety and workplace supplies for businesses in Libya. Prepare your project requirements and quote requests.",
       },
       { property: "og:title", content: "Master Industrial Supplies — Libya" },
       {
@@ -48,7 +40,7 @@ export const Route = createFileRoute("/")({
 });
 
 import { useStore } from "@/features/store/state";
-import { SearchForm, ProductCard } from "@/features/store/ui";
+import { SiteHeader, SiteFooter, ProductCard } from "@/features/store/ui";
 import { catalogService } from "@/features/store/catalog";
 import { useQuery } from "@tanstack/react-query";
 import { T } from "@/features/store/translations";
@@ -66,7 +58,7 @@ const catIcons = [
 const perkIcons = [Truck, ShieldCheck, Headset, FileText];
 
 function Index() {
-  const { lang, setLang, cart } = useStore();
+  const { lang } = useStore();
   const featured = useQuery({
     queryKey: ["catalog", "featured"],
     queryFn: () => catalogService.list({}),
@@ -80,81 +72,7 @@ function Index() {
       dir={rtl ? "rtl" : "ltr"}
       className="min-h-screen bg-background font-sans text-foreground"
     >
-      <div className="bg-secondary text-secondary-foreground text-xs">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2">
-          <span className="truncate">{t.top}</span>
-          <div className="flex items-center gap-4">
-            <span className="hidden items-center gap-1 sm:flex">
-              <Phone className="h-3 w-3" />
-              {t.call}
-            </span>
-            <button
-              onClick={() => setLang(rtl ? "en" : "ar")}
-              className="flex items-center gap-1 font-semibold hover:text-primary"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              {rtl ? "English" : "العربية"}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <header className="sticky top-0 z-20 border-b bg-card">
-        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
-          <img
-            src={logo.url}
-            alt="Master Industrial Supplies"
-            width={180}
-            height={60}
-            className="h-10 w-auto sm:h-12"
-          />
-          <div className="relative hidden flex-1 md:block">
-            <SearchForm />
-          </div>
-          <nav className="ms-auto flex items-center gap-1 text-sm">
-            <span
-              title={rtl ? "الحسابات قريباً" : "Accounts coming soon"}
-              className="hidden flex-col items-center px-3 py-1 text-muted-foreground sm:flex"
-            >
-              <User className="h-5 w-5" />
-              <span className="text-xs">{t.account}</span>
-            </span>
-            <a
-              href="/cart"
-              className="relative flex flex-col items-center px-3 py-1 hover:text-primary"
-            >
-              <ShoppingCart className="h-5 w-5" />
-              <span className="text-xs">{t.cart}</span>
-              <span className="absolute end-1 top-0 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
-                {cart.reduce((n, line) => n + line.quantity, 0)}
-              </span>
-            </a>
-          </nav>
-        </div>
-        <div className="px-4 pb-3 md:hidden">
-          <SearchForm />
-        </div>
-        <div className="border-t">
-          <div className="mx-auto flex max-w-7xl items-center gap-6 overflow-x-auto px-4 text-sm font-medium">
-            <a
-              href="/shop"
-              className="clip-slant flex shrink-0 items-center gap-2 bg-primary py-2.5 pe-8 ps-4 text-primary-foreground"
-            >
-              <Menu className="h-4 w-4" />
-              {t.all}
-            </a>
-            {t.catList.slice(0, 6).map((c, i) => (
-              <a
-                key={c}
-                href={`/shop?category=${i}`}
-                className="shrink-0 py-2.5 hover:text-primary"
-              >
-                {c}
-              </a>
-            ))}
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
       <section className="relative overflow-hidden bg-secondary text-secondary-foreground">
         <div className="slash-stripe pointer-events-none absolute inset-y-0 end-0 w-1/2 opacity-30 [mask-image:linear-gradient(to_left,black,transparent)] rtl:[mask-image:linear-gradient(to_right,black,transparent)]" />
@@ -186,10 +104,10 @@ function Index() {
                 <Arrow className="h-4 w-4" />
               </a>
               <a
-                href="/shop"
+                href="/quote"
                 className="inline-flex items-center gap-2 border border-secondary-foreground/30 px-6 py-3 font-semibold hover:border-primary"
               >
-                {rtl ? "تصفح الكتالوج" : "Browse catalog"}
+                {t.quote}
               </a>
             </div>
           </div>
@@ -247,7 +165,11 @@ function Index() {
         </div>
       </section>
 
-      <main className="mx-auto max-w-7xl space-y-14 px-4 py-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-14 px-4 py-12"
+      >
         <section id="categories" className="scroll-mt-40">
           <SectionTitle>{t.cats}</SectionTitle>
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -334,12 +256,7 @@ function Index() {
         </section>
       </main>
 
-      <footer className="bg-secondary py-8 text-center text-sm text-secondary-foreground/70">
-        <p className="font-display text-lg font-bold text-secondary-foreground">
-          {rtl ? "الإمداد الصناعي المتقن" : "Master Industrial Supplies"}
-        </p>
-        <p className="mt-1">{t.foot}</p>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

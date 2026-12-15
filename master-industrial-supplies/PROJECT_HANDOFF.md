@@ -691,6 +691,16 @@ only).
   `src/test/support-pages.test.tsx`.
 - Rollback: `supabase/rollback/20261216170000_quote_requests.rollback.sql` (refuses if any
   request exists).
+- Hosted rollout (2026-12-15, approved by the owner): history guard (11 versions ending at
+  `20261216150100`), dry run ending in a RAISE (2 tables, 5 functions, 3 policies; nothing
+  persisted), then applied in one transaction and recorded as `20261216170000 quote_requests`.
+  Verified: RLS on both tables, anon has no table grants, anon can execute only the two survey
+  functions and `submit_quote_request`, only service_role can claim quote emails. pgTAP on hosted
+  (always aborted): `quote_requests` 56/56; `catalog_foundation` 48/53, where tests 30, 31, 35, 48
+  and 49 count all public products and fail because of the TEST products (none involve quotes;
+  the allowlist tests 50 and 51 pass). The aborted runs advanced `quote_number_seq`, so the
+  first real reference will not be Q-000001. Edge Function `review-quote` v1 deployed
+  (`verify_jwt` on; 401 without a token).
 - Emails use the same Resend secrets as orders (`RESEND_API_KEY`, `ORDER_EMAIL_FROM`, optional
   `ORDER_EMAIL_REPLY_TO`). While the sender is Resend's sandbox, emails reach only the Resend
   account owner and Resend test addresses.

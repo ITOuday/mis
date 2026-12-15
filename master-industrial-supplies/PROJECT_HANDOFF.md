@@ -263,6 +263,23 @@ Files:
   `npx vitest run --config e2e/vitest.config.ts` and the `E2E_*` variables. It
   is not part of `npm test`.
 
+Hosted test data (2026-12-15):
+
+- One test product, now archived and hidden: slug `test-only-do-not-purchase`,
+  "TEST ONLY — DO NOT PURCHASE", SKU `TEST-ONLY-0001`, placeholder price
+  1.000 LYD, 1 unit (reserved by the test order).
+- One test account, `delivered+mis-checkout-test@resend.dev` (Resend's test
+  inbox). It signed up through the real Auth API; its email was then marked
+  verified in SQL because that inbox cannot be opened.
+- One test order, `MIS-000003`, status `placed`. It is not paid and must not be
+  shipped. Its confirmation email is `pending` until the Resend secrets exist.
+  Numbers 1 and 2 were used up by rolled-back test runs, because sequences do
+  not roll back.
+- The live suite `e2e/checkout.live.test.ts` passed 8/8 against hosted. It
+  covered browsing, sign-in, the order, idempotent retry, oversell refusal,
+  snapshots, RLS, customers being denied the admin action, and email
+  not_configured with no attempts used.
+
 Setup still needed by the owner:
 
 1. Resend for order emails. Add these in Supabase Dashboard → Edge Functions →

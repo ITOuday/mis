@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { catalogService, catalogSource, isAvailable } from "./catalog";
@@ -192,25 +193,14 @@ export function CartPage() {
                         </p>
                       ) : null}
                     </div>
-                    <label className="text-xs">
-                      {text("Quantity", "الكمية")}
-                      <input
-                        aria-label={`${text("Quantity", "الكمية")}: ${p.name[lang]}`}
-                        type="number"
-                        min={p.minQuantity}
-                        max={Math.max(1, p.maxQuantity)}
-                        value={quantity}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (Number.isInteger(n) && n > 0)
-                            update(
-                              p.id,
-                              Math.min(Math.max(1, p.maxQuantity), n),
-                            );
-                        }}
-                        className="mt-1 block w-20 border bg-background p-2 text-sm"
-                      />
-                    </label>
+                    <QuantityInput
+                      label={`${text("Quantity", "الكمية")}: ${p.name[lang]}`}
+                      caption={text("Quantity", "الكمية")}
+                      quantity={quantity}
+                      min={Math.max(1, p.minQuantity)}
+                      max={Math.max(1, p.maxQuantity)}
+                      onChange={(n) => update(p.id, n)}
+                    />
                     <div className="w-24 text-end">
                       <Money value={p.price * quantity} />
                       <button
@@ -254,5 +244,58 @@ export function CartPage() {
         </div>
       )}
     </StoreShell>
+  );
+}
+
+/**
+ * Quantity box that can be cleared while typing. Valid whole numbers are applied as typed (capped at
+ * the available stock); on leaving the field an empty or too-small value snaps to the minimum.
+ */
+export function QuantityInput({
+  label,
+  caption,
+  quantity,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  caption: string;
+  quantity: number;
+  min: number;
+  max: number;
+  onChange: (quantity: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(quantity));
+  useEffect(() => setDraft(String(quantity)), [quantity]);
+  return (
+    <label className="text-xs">
+      {caption}
+      <input
+        aria-label={label}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isInteger(n) && n > 0)
+            onChange(Math.min(max, n));
+        }}
+        onBlur={() => {
+          const n = Number(draft);
+          const next =
+            draft === "" || !Number.isInteger(n) || n < min
+              ? min
+              : Math.min(max, n);
+          setDraft(String(next));
+          if (next !== quantity) onChange(next);
+        }}
+        className="mt-1 block w-20 border bg-background p-2 text-sm"
+      />
+    </label>
   );
 }

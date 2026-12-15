@@ -146,13 +146,16 @@ reset role;
 select is((select reserved from inventory_levels where variant_id = 'f0000000-0000-0000-0000-000000000001'), 2,
           'exactly 2 units reserved after order + retry + failures');
 select is((select stock_status::text from product_variants where sku = 'FIX-STOCKED'), 'in_stock', 'band is in_stock with 3 available');
-select results_eq($$ select kind::text, reserved_delta from stock_movements $$, $$ values ('reservation', 2) $$,
+select results_eq($$ select kind::text, reserved_delta from stock_movements
+                      where variant_id in ('f0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000002',
+                                           'f0000000-0000-0000-0000-000000000003', 'f0000000-0000-0000-0000-000000000004') $$,
+                  $$ values ('reservation', 2) $$,
                   'one reservation movement is recorded');
-select throws_ok($$ update stock_movements set reserved_delta = 99 $$, '42501', 'stock_movements is append-only',
+select throws_ok($$ update stock_movements set reserved_delta = 99 where variant_id = 'f0000000-0000-0000-0000-000000000001' $$, '42501', 'stock_movements is append-only',
                  'stock ledger cannot be edited');
-select throws_ok($$ delete from stock_movements $$, '42501', 'stock_movements is append-only', 'stock ledger cannot be deleted');
+select throws_ok($$ delete from stock_movements where variant_id = 'f0000000-0000-0000-0000-000000000001' $$, '42501', 'stock_movements is append-only', 'stock ledger cannot be deleted');
 update product_variants set price_lyd = 99.000 where sku = 'FIX-STOCKED';
-select is((select unit_price_lyd from order_items), 12.500::numeric, 'later price changes do not alter the order snapshot');
+select is((select unit_price_lyd from order_items where order_id = (select (v ->> 'order_id')::uuid from r where k = 'first')), 12.500::numeric, 'later price changes do not alter the order snapshot');
 
 -- ---------------------------------------------------------------- buyer B: isolation, sell-out
 set local request.jwt.claims = '{"sub":"b0000000-0000-0000-0000-00000000000b","role":"authenticated"}';
@@ -180,7 +183,7 @@ select is((select on_hand - reserved from inventory_levels where variant_id = 'f
           'staff can read exact inventory');
 select throws_ok($$ select mark_order_shipped((select (v ->> 'order_id')::uuid from r where k = 'first'), true) $$,
                  '42501', 'not_authorized', 'catalog managers cannot mark orders shipped');
-select throws_ok($$ update inventory_levels set on_hand = 100 $$, '42501', null, 'staff cannot write inventory directly yet');
+select throws_ok($$ update inventory_levels set on_hand = 100 where variant_id = 'f0000000-0000-0000-0000-000000000001' $$, '42501', null, 'staff cannot write inventory directly yet');
 reset role;
 
 -- ---------------------------------------------------------------- email outbox (service_role)
@@ -234,16 +237,18 @@ select throws_ok($$ select mark_order_shipped((select (v ->> 'order_id')::uuid f
 reset role;
 set local request.jwt.claims = '{"sub":"ad000000-0000-0000-0000-0000000000ad","role":"authenticated"}';
 set local role authenticated;
-select is((select count(*)::int from orders), 2, 'admins can read all orders');
+select is((select count(*)::int from orders where id in ((select (v ->> 'order_id')::uuid from r where k = 'first'), (select (v ->> 'order_id')::uuid from r where k = 'b'))), 2,
+          'admins can read all orders');
 select is((select contact_phone from orders where id = (select (v ->> 'order_id')::uuid from r where k = 'b')), '0920000000',
           'admins can read customer contact details');
-select is((select count(*)::int from order_items), 2, 'admins can read all order items');
+select is((select count(*)::int from order_items where order_id in ((select (v ->> 'order_id')::uuid from r where k = 'first'), (select (v ->> 'order_id')::uuid from r where k = 'b'))), 2,
+          'admins can read all order items');
 select throws_ok($$ select mark_order_shipped((select (v ->> 'order_id')::uuid from r where k = 'first'), false) $$,
                  'P0001', 'dispatch_not_confirmed', 'shipping requires confirming the dispatch');
 select throws_ok($$ select mark_order_shipped((select (v ->> 'order_id')::uuid from r where k = 'first'), true, 'X', 'T1', 'http://insecure.example') $$,
                  'P0001', 'invalid_shipping', 'tracking URLs must be https');
 select throws_ok($$ select mark_order_shipped(gen_random_uuid(), true) $$, 'P0001', 'order_not_found', 'unknown orders are rejected');
-select throws_ok($$ update orders set status = 'shipped' $$, '42501', null, 'admins cannot bypass the action with a direct update');
+select throws_ok($$ update orders set status = 'shipped' where id = (select (v ->> 'order_id')::uuid from r where k = 'first') $$, '42501', null, 'admins cannot bypass the action with a direct update');
 insert into r select 'ship1', mark_order_shipped((select (v ->> 'order_id')::uuid from r where k = 'first'), true,
                                                  ' Test Carrier ', 'TRK-1', 'https://tracking.example/TRK-1');
 select is((select v ->> 'changed' from r where k = 'ship1'), 'true', 'admin marks the order shipped');
@@ -257,8 +262,10 @@ select results_eq($$ select kind::text, on_hand_delta, reserved_delta from stock
                   $$ values ('reservation', 0, 2), ('shipment', -2, -2) $$, 'one shipment movement converts the reservation');
 select is((select on_hand::text || '/' || reserved from inventory_levels where variant_id = 'f0000000-0000-0000-0000-000000000001'),
           '3/3', 'shipping removes the units from stock and from the reservation');
-select is((select count(*)::int from order_emails where kind = 'shipped'), 1, 'exactly one shipped email job is queued');
-select is((select recipient || '/' || status from order_emails where kind = 'shipped'), 'buyer-a@example.test/pending',
+select is((select count(*)::int from order_emails where kind = 'shipped' and order_id = (select (v ->> 'order_id')::uuid from r where k = 'first')), 1,
+          'exactly one shipped email job is queued');
+select is((select recipient || '/' || status from order_emails where kind = 'shipped' and order_id = (select (v ->> 'order_id')::uuid from r where k = 'first')),
+          'buyer-a@example.test/pending',
           'shipped email goes to the customer account email');
 reset role;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}';

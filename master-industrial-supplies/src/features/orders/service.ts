@@ -64,7 +64,13 @@ export type OrderContact = {
   address: string;
   notes: string;
   locale: "en" | "ar";
+  /** Cash on delivery is the only method the database accepts. */
+  payment_method: PaymentMethod;
 };
+
+export type PaymentMethod = "cash_on_delivery";
+export type PaymentStatus = "pending" | "paid";
+export type OrderStatus = "placed" | "shipped" | "delivered";
 
 export type PlacedOrder = {
   order_id: string;
@@ -72,6 +78,7 @@ export type PlacedOrder = {
   status: string;
   total_lyd: number;
   created: boolean;
+  payment_method?: PaymentMethod;
 };
 
 export async function placeOrder(
@@ -109,6 +116,7 @@ export type EmailRequestStatus =
   | "not_configured"
   | "gave_up"
   | "not_found"
+  | "not_due"
   | "error";
 
 async function invoke(
@@ -142,6 +150,7 @@ const emailStatuses = new Set<string>([
   "not_configured",
   "gave_up",
   "not_found",
+  "not_due",
 ]);
 const asEmailStatus = (value: unknown): EmailRequestStatus =>
   typeof value === "string" && emailStatuses.has(value)
@@ -162,16 +171,20 @@ export async function requestConfirmationEmail(
 export type OrderSummaryRow = {
   id: string;
   order_number: string;
-  status: "placed" | "shipped";
+  status: OrderStatus;
   placed_at: string;
   total_lyd: number;
   item_count: number;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
 };
 
 export async function listMyOrders(client: SupabaseClient, userId: string) {
   const { data, error } = await client
     .from("orders")
-    .select("id, order_number, status, placed_at, total_lyd, item_count")
+    .select(
+      "id, order_number, status, placed_at, total_lyd, item_count, payment_method, payment_status",
+    )
     .eq("customer_id", userId)
     .order("placed_at", { ascending: false })
     .limit(50);
@@ -183,17 +196,6 @@ export async function listMyOrders(client: SupabaseClient, userId: string) {
 }
 
 // ------------------------------------------------------------------ admin
-
-/** UX hint only: whether the signed-in user has an active admin row. The server re-checks. */
-export async function fetchIsAdmin(client: SupabaseClient, userId: string) {
-  const { data, error } = await client
-    .from("staff_members")
-    .select("role, is_active")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return !!data && data.is_active === true && data.role === "admin";
-}
 
 export type AdminOrderRow = OrderSummaryRow & {
   contact_name: string;
@@ -207,7 +209,7 @@ export async function listAllOrders(
   const { data, error } = await client
     .from("orders")
     .select(
-      "id, order_number, status, placed_at, total_lyd, item_count, contact_name, company, delivery_city",
+      "id, order_number, status, placed_at, total_lyd, item_count, payment_method, payment_status, contact_name, company, delivery_city",
     )
     .order("placed_at", { ascending: false })
     .limit(200);
@@ -217,6 +219,15 @@ export async function listAllOrders(
     total_lyd: Number(row.total_lyd),
   })) as AdminOrderRow[];
 }
+
+export type OrderEmailKind =
+  "confirmation" | "shipped" | "delivered" | "survey";
+const emailKindOrder: OrderEmailKind[] = [
+  "confirmation",
+  "shipped",
+  "delivered",
+  "survey",
+];
 
 export type AdminOrderDetail = AdminOrderRow & {
   customer_id: string;
@@ -230,6 +241,9 @@ export type AdminOrderDetail = AdminOrderRow & {
   shipping_carrier: string | null;
   tracking_number: string | null;
   tracking_url: string | null;
+  paid_at: string | null;
+  amount_collected_lyd: number | null;
+  delivered_at: string | null;
   items: {
     line_no: number;
     sku: string;
@@ -240,8 +254,9 @@ export type AdminOrderDetail = AdminOrderRow & {
     line_total_lyd: number;
   }[];
   emails: {
-    kind: "confirmation" | "shipped";
+    kind: OrderEmailKind;
     status: string;
+    send_after: string;
     recipient: string;
     attempts: number;
     last_error: string | null;
@@ -256,7 +271,7 @@ export async function getOrderDetail(
   const { data, error } = await client
     .from("orders")
     .select(
-      "id, order_number, status, placed_at, total_lyd, subtotal_lyd, item_count, customer_id, contact_name, contact_email, contact_phone, company, delivery_city, delivery_address, notes, locale, shipped_at, shipping_carrier, tracking_number, tracking_url, items:order_items(line_no, sku, product_name_en, product_name_ar, unit_price_lyd, quantity, line_total_lyd), emails:order_emails(kind, status, recipient, attempts, last_error, sent_at)",
+      "id, order_number, status, placed_at, total_lyd, subtotal_lyd, item_count, payment_method, payment_status, paid_at, amount_collected_lyd, delivered_at, customer_id, contact_name, contact_email, contact_phone, company, delivery_city, delivery_address, notes, locale, shipped_at, shipping_carrier, tracking_number, tracking_url, items:order_items(line_no, sku, product_name_en, product_name_ar, unit_price_lyd, quantity, line_total_lyd), emails:order_emails(kind, status, recipient, attempts, last_error, sent_at, send_after)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -267,6 +282,13 @@ export async function getOrderDetail(
     ...row,
     total_lyd: Number(row.total_lyd),
     subtotal_lyd: Number(row.subtotal_lyd),
+    amount_collected_lyd:
+      row.amount_collected_lyd === null
+        ? null
+        : Number(row.amount_collected_lyd),
+    emails: [...row.emails].sort(
+      (a, b) => emailKindOrder.indexOf(a.kind) - emailKindOrder.indexOf(b.kind),
+    ),
     items: [...row.items]
       .sort((a, b) => a.line_no - b.line_no)
       .map((i) => ({
@@ -308,5 +330,75 @@ export async function shipOrder(
     ...(result["email"] !== undefined
       ? { email: asEmailStatus(result["email"]) }
       : {}),
+  };
+}
+
+/**
+ * Records delivery and the cash collected (admin only, enforced in the database), sends the
+ * delivered receipt once and schedules the satisfaction survey. Both confirmations are required.
+ */
+export async function deliverOrder(
+  client: SupabaseClient,
+  orderId: string,
+): Promise<ShipResult> {
+  const result = await invoke(client, "deliver-order", {
+    order_id: orderId,
+    delivered: true,
+    payment_collected: true,
+  });
+  return {
+    status: typeof result["status"] === "string" ? result["status"] : "error",
+    ...(typeof result["changed"] === "boolean"
+      ? { changed: result["changed"] }
+      : {}),
+    ...(result["email"] !== undefined
+      ? { email: asEmailStatus(result["email"]) }
+      : {}),
+  };
+}
+
+// ------------------------------------------------------------------ satisfaction survey
+
+export type SurveyInfo =
+  | { state: "open" | "submitted"; orderNumber: string; locale: "en" | "ar" }
+  | { state: "not_found" };
+
+export type SurveyApi = {
+  get: (token: string) => Promise<SurveyInfo>;
+  submit: (
+    token: string,
+    rating: number,
+    comment: string,
+  ) => Promise<"submitted" | "already_submitted" | "not_found">;
+};
+
+export function createSurveyApi(client: SupabaseClient): SurveyApi {
+  return {
+    get: async (token) => {
+      const { data, error } = await client.rpc("get_order_survey", {
+        p_token: token,
+      });
+      if (error) throw new Error(error.message);
+      const row = (data ?? {}) as Record<string, unknown>;
+      if (row["state"] !== "open" && row["state"] !== "submitted")
+        return { state: "not_found" };
+      return {
+        state: row["state"],
+        orderNumber: String(row["order_number"] ?? ""),
+        locale: row["locale"] === "ar" ? "ar" : "en",
+      };
+    },
+    submit: async (token, rating, comment) => {
+      const { data, error } = await client.rpc("submit_order_survey", {
+        p_token: token,
+        p_rating: rating,
+        p_comment: comment.trim() ? comment.trim() : null,
+      });
+      if (error) throw new Error(error.message);
+      const state = (data as Record<string, unknown> | null)?.["state"];
+      return state === "submitted" || state === "already_submitted"
+        ? state
+        : "not_found";
+    },
   };
 }

@@ -1,4 +1,4 @@
-// Request handling shared by the two order Edge Functions. Runtime-neutral: the Supabase client
+// Request handling shared by the order Edge Functions. Runtime-neutral: the Supabase client
 // factory and environment are injected, so Vitest can exercise authorization and retries.
 
 import {
@@ -39,6 +39,7 @@ export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
+  // x-dispatch-secret is deliberately not allowed: the dispatcher is called server-to-server only.
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -88,6 +89,7 @@ function emailDeps(env: HandlerEnv) {
     sender,
     from: env.get("ORDER_EMAIL_FROM"),
     replyTo: env.get("ORDER_EMAIL_REPLY_TO"),
+    siteUrl: env.get("PUBLIC_SITE_URL"),
   };
 }
 
@@ -209,6 +211,125 @@ export async function handleShip(
   } catch (error) {
     console.error(
       "mark shipped failed:",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return json(500, { status: "error" });
+  }
+}
+
+const deliverErrors: Record<string, number> = {
+  not_authenticated: 401,
+  not_authorized: 403,
+  delivery_not_confirmed: 400,
+  payment_not_confirmed: 400,
+  invalid_request: 400,
+  order_not_found: 404,
+  order_not_shipped: 409,
+  customer_email_missing: 409,
+};
+
+/**
+ * POST {order_id, delivered: true, payment_collected: true}
+ * Records delivery and the cash collected as the caller (public.mark_order_delivered checks the
+ * admin role in the database), then sends the delivered receipt. The satisfaction survey is queued
+ * by the same database call and sent later by the dispatcher. Safe to retry.
+ */
+export async function handleDeliver(
+  request: Request,
+  env: HandlerEnv,
+): Promise<Response> {
+  const auth = preflight(request);
+  if (auth instanceof Response) return auth;
+  const body = await readBody(request);
+  const orderId = body?.["order_id"];
+  if (typeof orderId !== "string" || !uuidPattern.test(orderId)) {
+    return json(400, { status: "invalid_request" });
+  }
+  try {
+    const { data, error } = await env.client(auth).rpc("mark_order_delivered", {
+      p_order_id: orderId,
+      p_delivered: body?.["delivered"] === true,
+      p_payment_collected: body?.["payment_collected"] === true,
+    });
+    if (error) {
+      const code = error.message in deliverErrors ? error.message : "error";
+      return json(deliverErrors[code] ?? 400, { status: code });
+    }
+    const delivered = (data ?? {}) as Record<string, unknown>;
+    const email = await sendOrderEmail(orderId, "delivered", emailDeps(env));
+    return json(
+      email.status === "sent" || email.status === "already_sent" ? 200 : 207,
+      {
+        status: "delivered",
+        changed: delivered["changed"] === true,
+        delivered_at: delivered["delivered_at"] ?? null,
+        email: email.status,
+      },
+    );
+  } catch (error) {
+    console.error(
+      "mark delivered failed:",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return json(500, { status: "error" });
+  }
+}
+
+/** Length-independent comparison that does not stop at the first differing character. */
+export function secretsMatch(given: string, expected: string): boolean {
+  const encoder = new TextEncoder();
+  const a = encoder.encode(given);
+  const b = encoder.encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < b.length; i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0 && b.length > 0;
+}
+
+/**
+ * POST with header x-dispatch-secret: sends every email job that is due (pending or failed with
+ * attempts left, send_after reached), up to `limit`. Called on a schedule (pg_cron + pg_net) so the
+ * satisfaction survey goes out after its delay, and so failed emails are retried automatically.
+ * The secret is an Edge Function secret (DISPATCH_SECRET); without it the endpoint is closed.
+ */
+export async function handleDispatch(
+  request: Request,
+  env: HandlerEnv,
+): Promise<Response> {
+  if (request.method !== "POST")
+    return json(405, { status: "method_not_allowed" });
+  const expected = env.get("DISPATCH_SECRET") ?? "";
+  const given = request.headers.get("x-dispatch-secret") ?? "";
+  if (expected.length < 32) return json(503, { status: "not_configured" });
+  if (!secretsMatch(given, expected))
+    return json(401, { status: "unauthorized" });
+  const body = await readBody(request);
+  const requested = Number(body?.["limit"] ?? 25);
+  const limit = Number.isInteger(requested)
+    ? Math.min(Math.max(requested, 1), 100)
+    : 25;
+  try {
+    const { data, error } = await env
+      .client(null)
+      .rpc("claim_due_order_emails", { p_limit: limit });
+    if (error) throw new Error(error.message);
+    const jobs = Array.isArray(data)
+      ? (data as Array<{ order_id: string; kind: OrderEmailKind }>)
+      : [];
+    const deps = emailDeps(env);
+    const results: Partial<Record<string, number>> = {};
+    for (const job of jobs) {
+      let status: string;
+      try {
+        status = (await sendOrderEmail(job.order_id, job.kind, deps)).status;
+      } catch {
+        status = "error";
+      }
+      results[status] = (results[status] ?? 0) + 1;
+    }
+    return json(200, { status: "ok", due: jobs.length, results });
+  } catch (error) {
+    console.error(
+      "dispatch failed:",
       error instanceof Error ? error.message : "unknown",
     );
     return json(500, { status: "error" });

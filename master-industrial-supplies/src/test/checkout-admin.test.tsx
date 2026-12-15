@@ -11,7 +11,10 @@ import {
   OrderError,
   toOrderError,
   type PlacedOrder,
+  type SurveyApi,
 } from "@/features/orders/service";
+import { SurveyPage } from "@/features/survey/SurveyPage";
+import { CartPage } from "@/features/store/CartPage";
 import { CheckoutPage, type CheckoutApi } from "@/features/store/CheckoutPage";
 import { AdminPage, type AdminApi } from "@/features/admin/AdminPage";
 
@@ -197,7 +200,11 @@ describe("live checkout", () => {
       requestConfirmationEmail: vi.fn(async () => "sent" as const),
     };
     await render(<CheckoutPage api={api} />, verifiedUser);
-    expect(container.textContent).toContain("No online payment is taken");
+    expect(container.textContent).toContain("Pay on delivery");
+    expect(
+      container.querySelector<HTMLInputElement>('input[name="payment_method"]')
+        ?.checked,
+    ).toBe(true);
     await fillAndReview();
     await click(buttonNamed("Place order"));
 
@@ -210,7 +217,12 @@ describe("live checkout", () => {
       email: "delivered@resend.dev",
       phone: "0910000000",
       locale: "en",
+      payment_method: "cash_on_delivery",
     });
+    expect(
+      container.querySelector('[data-testid="amount-due"]')?.textContent,
+    ).toContain("2 LYD");
+    expect(container.textContent).not.toContain("Prices were updated");
     expect(input.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(
       container.querySelector('[data-testid="order-number"]')?.textContent,
@@ -326,15 +338,113 @@ describe("live checkout", () => {
   });
 });
 
+describe("checkout safeguards", () => {
+  it("tells the customer when the server confirmed a different amount", async () => {
+    localStorage.setItem(
+      "mis-cart",
+      JSON.stringify([{ productId: liveProduct.id, quantity: 2 }]),
+    );
+    await render(
+      <CheckoutPage
+        api={{
+          placeOrder: vi.fn(async () => ({ ...placed, total_lyd: 2.5 })),
+          requestConfirmationEmail: vi.fn(async () => "sent" as const),
+        }}
+      />,
+      verifiedUser,
+    );
+    await fillAndReview();
+    expect(container.textContent).toContain("Amount to pay on delivery");
+    await click(buttonNamed("Place order"));
+    expect(
+      container.querySelector('[data-testid="amount-due"]')?.textContent,
+    ).toContain("2.5 LYD");
+    expect(container.textContent).toContain("Prices were updated");
+  });
+
+  it("blocks placing an order when the cart changed in another tab after review", async () => {
+    localStorage.setItem(
+      "mis-cart",
+      JSON.stringify([{ productId: liveProduct.id, quantity: 1 }]),
+    );
+    const api: CheckoutApi = {
+      placeOrder: vi.fn(async () => placed),
+      requestConfirmationEmail: vi.fn(),
+    };
+    await render(<CheckoutPage api={api} />, verifiedUser);
+    await fillAndReview();
+    const changed = JSON.stringify([
+      { productId: liveProduct.id, quantity: 3 },
+    ]);
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "mis-cart", newValue: changed }),
+      );
+    });
+    await settle();
+    expect(container.textContent).toContain("Your cart changed");
+    expect(buttonNamed("Place order")!.disabled).toBe(true);
+    expect(api.placeOrder).not.toHaveBeenCalled();
+    await click(buttonNamed("Review again"));
+    expect(container.querySelector("form:has(textarea)")).toBeTruthy();
+  });
+
+  it("explains that order emails go to the account email", async () => {
+    localStorage.setItem(
+      "mis-cart",
+      JSON.stringify([{ productId: liveProduct.id, quantity: 1 }]),
+    );
+    await render(
+      <CheckoutPage
+        api={{ placeOrder: vi.fn(), requestConfirmationEmail: vi.fn() }}
+      />,
+      verifiedUser,
+    );
+    expect(container.textContent).toContain(
+      "sent to your account email: delivered@resend.dev",
+    );
+  });
+});
+
+describe("cart quantity", () => {
+  it("can be cleared while typing and snaps to the minimum when left empty", async () => {
+    localStorage.setItem(
+      "mis-cart",
+      JSON.stringify([{ productId: liveProduct.id, quantity: 12 }]),
+    );
+    await render(<CartPage />, null);
+    const box = container.querySelector<HTMLInputElement>(
+      'input[type="number"]',
+    )!;
+    await type(box, "");
+    expect(box.value).toBe("");
+    await type(box, "5");
+    await settle();
+    expect(parseCart(localStorage.getItem("mis-cart"))[0]?.quantity).toBe(5);
+    await type(box, "");
+    await act(async () => {
+      box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    await settle();
+    expect(box.value).toBe("1");
+    expect(parseCart(localStorage.getItem("mis-cart"))[0]?.quantity).toBe(1);
+  });
+});
+
 // ------------------------------------------------------------------ admin
 
 const detail = {
   id: ORDER_ID,
   order_number: "MIS-000001",
-  status: "placed" as const,
+  status: "placed" as "placed" | "shipped" | "delivered",
   placed_at: "2026-12-15T10:00:00Z",
   total_lyd: 2,
   subtotal_lyd: 2,
+  payment_method: "cash_on_delivery" as const,
+  payment_status: "pending" as "pending" | "paid",
+  paid_at: null as string | null,
+  amount_collected_lyd: null as number | null,
+  delivered_at: null as string | null,
   item_count: 2,
   customer_id: verifiedUser.id,
   contact_name: "Test Buyer",
@@ -362,23 +472,30 @@ const detail = {
   ],
   emails: [
     {
-      kind: "confirmation" as const,
+      kind: "confirmation" as
+        "confirmation" | "shipped" | "delivered" | "survey",
       status: "sent",
       recipient: "delivered@resend.dev",
       attempts: 1,
-      last_error: null,
-      sent_at: "2026-12-15T10:00:05Z",
+      last_error: null as string | null,
+      sent_at: "2026-12-15T10:00:05Z" as string | null,
+      send_after: "2026-12-15T10:00:00Z",
     },
   ],
 };
 
 function adminApi(overrides: Partial<AdminApi> = {}): AdminApi {
   return {
-    isAdmin: vi.fn(async () => true),
+    staffRole: vi.fn(async () => "admin" as const),
     listOrders: vi.fn(async () => [detail]),
     getOrder: vi.fn(async () => detail),
     ship: vi.fn(async () => ({
       status: "shipped",
+      changed: true,
+      email: "sent" as const,
+    })),
+    deliver: vi.fn(async () => ({
+      status: "delivered",
       changed: true,
       email: "sent" as const,
     })),
@@ -395,7 +512,7 @@ describe("admin area", () => {
   });
 
   it("denies non-admins and loads no orders", async () => {
-    const api = adminApi({ isAdmin: vi.fn(async () => false) });
+    const api = adminApi({ staffRole: vi.fn(async () => null) });
     await render(<AdminPage api={api} />, verifiedUser);
     expect(container.textContent).toContain("Access denied");
     expect(api.listOrders).not.toHaveBeenCalled();
@@ -452,6 +569,7 @@ describe("admin area", () => {
           attempts: 1,
           last_error: "resend 500: down",
           sent_at: null,
+          send_after: "2026-12-16T09:00:00Z",
         },
       ],
     };
@@ -490,6 +608,176 @@ describe("admin area", () => {
       trackingNumber: "TRK-1",
     });
     expect(container.textContent).toContain("The customer was notified");
+  });
+});
+
+describe("admin delivery and payment", () => {
+  const shippedOrder = {
+    ...detail,
+    status: "shipped" as const,
+    shipped_at: "2026-12-16T09:00:00Z",
+    emails: [
+      ...detail.emails,
+      {
+        kind: "shipped" as const,
+        status: "sent",
+        recipient: "delivered@resend.dev",
+        attempts: 1,
+        last_error: null,
+        sent_at: "2026-12-16T09:00:05Z",
+        send_after: "2026-12-16T09:00:00Z",
+      },
+    ],
+  };
+  const deliveredOrder = {
+    ...shippedOrder,
+    status: "delivered" as const,
+    payment_status: "paid" as const,
+    paid_at: "2026-12-17T12:00:00Z",
+    amount_collected_lyd: 2,
+    delivered_at: "2026-12-17T12:00:00Z",
+    emails: [
+      ...shippedOrder.emails,
+      {
+        kind: "delivered" as const,
+        status: "sent",
+        recipient: "delivered@resend.dev",
+        attempts: 1,
+        last_error: null,
+        sent_at: "2026-12-17T12:00:05Z",
+        send_after: "2026-12-17T12:00:00Z",
+      },
+      {
+        kind: "survey" as const,
+        status: "pending",
+        recipient: "delivered@resend.dev",
+        attempts: 0,
+        last_error: null,
+        sent_at: null,
+        send_after: "2999-01-01T00:00:00Z",
+      },
+    ],
+  };
+
+  it("offers no delivery action before the order is shipped", async () => {
+    await render(<AdminPage api={adminApi()} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    expect(buttonNamed("Mark as delivered")).toBeUndefined();
+    expect(container.textContent).toContain("Order confirmation");
+  });
+
+  it("requires both confirmations, then records delivery and payment", async () => {
+    const getOrder = vi
+      .fn<AdminApi["getOrder"]>()
+      .mockResolvedValueOnce(shippedOrder)
+      .mockResolvedValue(deliveredOrder);
+    const api = adminApi({ getOrder });
+    await render(<AdminPage api={api} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    expect(buttonNamed("Mark as shipped & notify customer")).toBeUndefined();
+    await click(buttonNamed("Mark as delivered & payment collected"));
+    const boxes = container.querySelectorAll<HTMLInputElement>(
+      '[role="dialog"] input[type="checkbox"]',
+    );
+    expect(boxes).toHaveLength(2);
+    await click(boxes[0]);
+    expect(buttonNamed("Confirm delivery")!.disabled).toBe(true);
+    await click(boxes[1]);
+    await click(buttonNamed("Confirm delivery"));
+    expect(api.deliver).toHaveBeenCalledWith(ORDER_ID);
+    expect(container.textContent).toContain(
+      "Delivery and payment recorded. The customer received a receipt",
+    );
+    expect(container.textContent).toContain("Cash collected");
+    expect(container.textContent).toContain("Scheduled for");
+    expect(buttonNamed("Mark as delivered")).toBeUndefined();
+  });
+
+  it("shows a failed receipt email and retries it", async () => {
+    const failedReceipt = {
+      ...deliveredOrder,
+      emails: deliveredOrder.emails.map((e) =>
+        e.kind === "delivered"
+          ? { ...e, status: "failed", sent_at: null, last_error: "resend 500" }
+          : e,
+      ),
+    };
+    const api = adminApi({ getOrder: vi.fn(async () => failedReceipt) });
+    await render(<AdminPage api={api} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    expect(container.textContent).toContain("resend 500");
+    await click(buttonNamed("Retry delivery receipt email"));
+    expect(api.deliver).toHaveBeenCalledWith(ORDER_ID);
+  });
+});
+
+// ------------------------------------------------------------------ survey page
+
+const TOKEN = "c".repeat(64);
+
+function surveyApi(overrides: Partial<SurveyApi> = {}): SurveyApi {
+  return {
+    get: vi.fn(async () => ({
+      state: "open" as const,
+      orderNumber: "MIS-000001",
+      locale: "en" as const,
+    })),
+    submit: vi.fn(async () => "submitted" as const),
+    ...overrides,
+  };
+}
+
+describe("satisfaction survey page", () => {
+  it("rejects malformed links without calling the server", async () => {
+    const api = surveyApi();
+    await render(<SurveyPage token="nope" api={api} />, null);
+    expect(container.textContent).toContain("This survey link is not valid");
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("collects a rating and comment once", async () => {
+    const api = surveyApi();
+    await render(<SurveyPage token={TOKEN} api={api} />, null);
+    expect(container.textContent).toContain("MIS-000001");
+    const send = buttonNamed("Send my answer")!;
+    expect(send.disabled).toBe(true);
+    await click(container.querySelector('input[name="rating"][value="4"]'));
+    await type(container.querySelector("textarea")!, "Quick delivery");
+    await act(async () => {
+      container
+        .querySelector("form:has(textarea)")!
+        .dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    await settle();
+    expect(api.submit).toHaveBeenCalledWith(TOKEN, 4, "Quick delivery");
+    expect(container.textContent).toContain("Thank you for your feedback");
+  });
+
+  it("switches to the order language and reports an answered survey", async () => {
+    const api = surveyApi({
+      get: vi.fn(async () => ({
+        state: "open" as const,
+        orderNumber: "MIS-000002",
+        locale: "ar" as const,
+      })),
+    });
+    await render(<SurveyPage token={TOKEN} api={api} />, null);
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(container.textContent).toContain("ما مدى رضاك");
+    const answered = surveyApi({
+      get: vi.fn(async () => ({
+        state: "submitted" as const,
+        orderNumber: "MIS-000002",
+        locale: "en" as const,
+      })),
+    });
+    await act(async () => root?.unmount());
+    localStorage.clear();
+    await render(<SurveyPage token={TOKEN} api={answered} />, null);
+    expect(container.textContent).toContain("already been answered");
+    expect(container.querySelector("form:has(textarea)")).toBeNull();
   });
 });
 

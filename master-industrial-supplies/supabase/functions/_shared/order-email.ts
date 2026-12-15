@@ -4,13 +4,22 @@
 // Guarantees
 //   * Nothing is sent unless the email job exists and is claimed in the database
 //     (public.claim_order_email). Jobs are created inside the committing transaction of
-//     public.place_order (confirmation) and public.mark_order_shipped (shipped notice).
+//     public.place_order (confirmation), public.mark_order_shipped (shipped notice) and
+//     public.mark_order_delivered (delivered receipt now, satisfaction survey after a delay).
+//   * A job scheduled for later (send_after) is not claimable early: the claim answers not_due.
 //   * At most one email per order and kind: the database claim is exclusive and a sent job is
 //     never claimed again; the Resend Idempotency-Key additionally de-duplicates a resend after a
 //     crash between "Resend accepted" and "marked sent".
 //   * The API key never appears in errors, logs or responses.
 
-export type OrderEmailKind = "confirmation" | "shipped";
+export type OrderEmailKind =
+  "confirmation" | "shipped" | "delivered" | "survey";
+export const orderEmailKinds: readonly OrderEmailKind[] = [
+  "confirmation",
+  "shipped",
+  "delivered",
+  "survey",
+];
 export type Locale = "en" | "ar";
 
 export type OrderEmailItem = {
@@ -41,12 +50,22 @@ export type OrderEmailPayload = {
   shipping_carrier: string | null;
   tracking_number: string | null;
   tracking_url: string | null;
+  /** Added by 20261216090000; optional so older payloads still render. */
+  payment_method?: string | null;
+  payment_status?: string | null;
+  amount_collected_lyd?: number | string | null;
+  delivered_at?: string | null;
+  /** Present only for the survey email. */
+  survey_token?: string | null;
   items: OrderEmailItem[];
 };
 
 export type ClaimResult =
   | { state: "claimed"; email: OrderEmailPayload }
-  | { state: "already_sent" | "in_progress" | "gave_up" | "not_found" };
+  | {
+      state:
+        "already_sent" | "in_progress" | "gave_up" | "not_found" | "not_due";
+    };
 
 export type OutgoingEmail = {
   from: string;
@@ -73,6 +92,8 @@ export type OrderEmailDeps = {
   sender: EmailSender | null;
   from: string | undefined;
   replyTo?: string | undefined;
+  /** Public storefront origin used for the survey link, e.g. https://masteris.ly */
+  siteUrl?: string | undefined;
 };
 
 export type OrderEmailStatus =
@@ -82,7 +103,8 @@ export type OrderEmailStatus =
   | "failed"
   | "not_configured"
   | "gave_up"
-  | "not_found";
+  | "not_found"
+  | "not_due";
 
 export const httpStatusFor: Record<OrderEmailStatus, number> = {
   sent: 200,
@@ -92,6 +114,7 @@ export const httpStatusFor: Record<OrderEmailStatus, number> = {
   not_configured: 503,
   gave_up: 410,
   not_found: 404,
+  not_due: 202,
 };
 
 export async function sendOrderEmail(
@@ -105,7 +128,10 @@ export async function sendOrderEmail(
   const claim = await deps.claim(orderId, kind);
   if (claim.state !== "claimed") return { status: claim.state };
 
-  const content = renderOrderEmail(claim.email);
+  const content = renderOrderEmail(
+    claim.email,
+    deps.siteUrl ? { siteUrl: deps.siteUrl } : {},
+  );
   let result: SendResult;
   try {
     result = await deps.sender({
@@ -227,12 +253,28 @@ const copy = {
       `Order ${n} received — Master Industrial Supplies`,
     confirmationTitle: (n: string) => `Order ${n} received`,
     confirmationBody: (placed: string) =>
-      `We have received your order, placed ${placed}. No payment has been taken. Our team will contact you to confirm availability, delivery and final pricing.`,
+      `We have received your order, placed ${placed}. No payment has been taken online. Our team will contact you to confirm availability and delivery.`,
     shippedSubject: (n: string) =>
       `Order ${n} is on its way — Master Industrial Supplies`,
     shippedTitle: (n: string) => `Order ${n} is on its way`,
     shippedBody: (shipped: string) =>
       `Your order was dispatched on ${shipped}. No payment has been taken online.`,
+    payOnDelivery: (amount: string) =>
+      `Payment: cash on delivery. Amount due for the products: ${amount}, paid when your order arrives.`,
+    deliveredSubject: (n: string) =>
+      `Order ${n} delivered — thank you — Master Industrial Supplies`,
+    deliveredTitle: (n: string) => `Order ${n} has been delivered`,
+    deliveredBody: (delivered: string) =>
+      `Your order was delivered on ${delivered}. Thank you for shopping with us.`,
+    paymentReceived: (amount: string) =>
+      `Payment received: ${amount} (cash on delivery).`,
+    surveySubject: (n: string) =>
+      `How did we do with order ${n}? — Master Industrial Supplies`,
+    surveyTitle: "How was your order?",
+    surveyBody: (n: string) =>
+      `Your order ${n} was recently delivered. Please take a minute to rate your experience — it helps us serve you better.`,
+    surveyButton: "Rate your order",
+    surveyOnce: "The survey takes under a minute and can be answered once.",
     carrier: "Carrier",
     tracking: "Tracking number",
     trackingLink: "Track your shipment",
@@ -254,12 +296,28 @@ const copy = {
       `تم استلام الطلب ${n} — Master Industrial Supplies`,
     confirmationTitle: (n: string) => `تم استلام الطلب ${n}`,
     confirmationBody: (placed: string) =>
-      `استلمنا طلبك بتاريخ ${placed}. لم يتم تحصيل أي دفعة. سيتواصل فريقنا معك لتأكيد التوفر والتوصيل والسعر النهائي.`,
+      `استلمنا طلبك بتاريخ ${placed}. لم يتم تحصيل أي دفعة عبر الإنترنت. سيتواصل فريقنا معك لتأكيد التوفر والتوصيل.`,
     shippedSubject: (n: string) =>
       `طلبك ${n} في الطريق إليك — Master Industrial Supplies`,
     shippedTitle: (n: string) => `طلبك ${n} في الطريق إليك`,
     shippedBody: (shipped: string) =>
       `تم شحن طلبك بتاريخ ${shipped}. لم يتم تحصيل أي دفعة عبر الإنترنت.`,
+    payOnDelivery: (amount: string) =>
+      `طريقة الدفع: نقداً عند الاستلام. المبلغ المستحق للمنتجات: ${amount}، يُدفع عند وصول الطلب.`,
+    deliveredSubject: (n: string) =>
+      `تم تسليم الطلب ${n} — شكراً لك — Master Industrial Supplies`,
+    deliveredTitle: (n: string) => `تم تسليم الطلب ${n}`,
+    deliveredBody: (delivered: string) =>
+      `تم تسليم طلبك بتاريخ ${delivered}. شكراً لتسوقك معنا.`,
+    paymentReceived: (amount: string) =>
+      `تم استلام الدفعة: ${amount} (نقداً عند الاستلام).`,
+    surveySubject: (n: string) =>
+      `ما رأيك في طلبك ${n}؟ — Master Industrial Supplies`,
+    surveyTitle: "ما رأيك في طلبك؟",
+    surveyBody: (n: string) =>
+      `تم تسليم طلبك ${n} مؤخراً. نرجو أن تخصص دقيقة لتقييم تجربتك، فذلك يساعدنا على خدمتك بشكل أفضل.`,
+    surveyButton: "قيّم طلبك",
+    surveyOnce: "يستغرق الاستبيان أقل من دقيقة ويمكن الإجابة عليه مرة واحدة.",
     carrier: "شركة الشحن",
     tracking: "رقم التتبع",
     trackingLink: "تتبع الشحنة",
@@ -277,22 +335,64 @@ const copy = {
   },
 } as const;
 
-export function renderOrderEmail(order: OrderEmailPayload) {
+export const defaultSiteUrl = "https://masteris.ly";
+
+/** The survey link, or null when the token or site URL is unusable (never links non-https). */
+export function surveyUrl(token: string | null | undefined, siteUrl?: string) {
+  const base = (siteUrl || defaultSiteUrl).replace(/\/+$/, "");
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  if (
+    !/^https:\/\/[^\s/?#]+$/.test(base) &&
+    !/^http:\/\/localhost(:\d+)?$/.test(base)
+  )
+    return null;
+  return `${base}/survey?token=${token}`;
+}
+
+export function renderOrderEmail(
+  order: OrderEmailPayload,
+  options: { siteUrl?: string } = {},
+) {
   const locale: Locale = order.locale === "ar" ? "ar" : "en";
   const t = copy[locale];
-  const shipped = order.kind === "shipped";
-  const subject = shipped
-    ? t.shippedSubject(order.order_number)
-    : t.confirmationSubject(order.order_number);
-  const title = shipped
-    ? t.shippedTitle(order.order_number)
-    : t.confirmationTitle(order.order_number);
-  const intro = shipped
-    ? t.shippedBody(formatDate(order.shipped_at))
-    : t.confirmationBody(formatDate(order.placed_at));
+  const kind = order.kind;
+  const shipped = kind === "shipped";
+  const money = (value: number | string) => formatLyd(value, locale);
+
+  const subject = {
+    confirmation: t.confirmationSubject,
+    shipped: t.shippedSubject,
+    delivered: t.deliveredSubject,
+    survey: t.surveySubject,
+  }[kind](order.order_number);
+  const title =
+    kind === "survey"
+      ? t.surveyTitle
+      : {
+          confirmation: t.confirmationTitle,
+          shipped: t.shippedTitle,
+          delivered: t.deliveredTitle,
+        }[kind](order.order_number);
+  const intro =
+    kind === "shipped"
+      ? t.shippedBody(formatDate(order.shipped_at))
+      : kind === "delivered"
+        ? t.deliveredBody(formatDate(order.delivered_at ?? null))
+        : kind === "survey"
+          ? t.surveyBody(order.order_number)
+          : t.confirmationBody(formatDate(order.placed_at));
+  // Cash on delivery is the only payment method: before delivery the customer is told what to
+  // have ready; after delivery the amount collected is acknowledged.
+  const paymentLine =
+    kind === "confirmation" || kind === "shipped"
+      ? t.payOnDelivery(money(order.total_lyd))
+      : kind === "delivered"
+        ? t.paymentReceived(
+            money(order.amount_collected_lyd ?? order.total_lyd),
+          )
+        : null;
   const itemName = (item: OrderEmailItem) =>
     locale === "ar" ? item.name_ar : item.name_en;
-  const money = (value: number | string) => formatLyd(value, locale);
 
   // Tracking details appear only when they exist; the URL is linked only if it is https.
   const tracking: string[] = [];
@@ -318,11 +418,38 @@ export function renderOrderEmail(order: OrderEmailPayload) {
     );
   }
 
+  if (kind === "survey") {
+    const link = surveyUrl(order.survey_token, options.siteUrl);
+    if (!link) throw new Error("survey email without a valid survey link");
+    const text = [
+      t.hello(order.contact_name),
+      "",
+      title,
+      intro,
+      "",
+      `${t.surveyButton}: ${link}`,
+      t.surveyOnce,
+      "",
+      t.sign,
+    ].join("\n");
+    const html = `<!doctype html>
+<html lang="${locale}" dir="${t.dir}"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:640px;margin:auto">
+<h1 style="font-size:20px">${esc(title)}</h1>
+<p>${esc(t.hello(order.contact_name))}</p>
+<p>${esc(intro)}</p>
+<p><a href="${esc(link)}" style="display:inline-block;background:#1f2933;color:#ffffff;padding:12px 20px;text-decoration:none;border-radius:4px">${esc(t.surveyButton)}</a></p>
+<p style="font-size:13px;color:#52606d">${esc(t.surveyOnce)}</p>
+<p>${esc(t.sign)}</p>
+</body></html>`;
+    return { subject, html, text };
+  }
+
   const text = [
     t.hello(order.contact_name),
     "",
     title,
     intro,
+    ...(paymentLine ? [paymentLine] : []),
     ...(tracking.length ? ["", ...tracking] : []),
     "",
     ...order.items.map(
@@ -331,7 +458,7 @@ export function renderOrderEmail(order: OrderEmailPayload) {
     ),
     "",
     `${t.subtotal}: ${money(order.subtotal_lyd)}`,
-    t.extras,
+    ...(kind === "delivered" ? [] : [t.extras]),
     "",
     `${t.delivery}: ${order.delivery_city} — ${order.delivery_address}`,
     `${t.phone}: ${order.contact_phone}`,
@@ -357,13 +484,14 @@ export function renderOrderEmail(order: OrderEmailPayload) {
 <h1 style="font-size:20px">${esc(title)}</h1>
 <p>${esc(t.hello(order.contact_name))}</p>
 <p>${esc(intro)}</p>
+${paymentLine ? `<p><strong>${esc(paymentLine)}</strong></p>` : ""}
 ${trackingHtml.length ? `<p>${trackingHtml.join("<br>")}</p>` : ""}
 <table style="width:100%;border-collapse:collapse;font-size:14px">
 <thead><tr><th style="text-align:${start}">${esc(t.product)}</th><th>${esc(t.qty)}</th><th style="text-align:${align}">${esc(t.unit)}</th><th style="text-align:${align}">${esc(t.total)}</th></tr></thead>
 <tbody>
 ${rows}
 </tbody></table>
-<p style="text-align:${align}">${esc(t.subtotal)}: <strong>${esc(money(order.subtotal_lyd))}</strong><br>${esc(t.extras)}</p>
+<p style="text-align:${align}">${esc(t.subtotal)}: <strong>${esc(money(order.subtotal_lyd))}</strong>${kind === "delivered" ? "" : `<br>${esc(t.extras)}`}</p>
 <p>${esc(t.delivery)}: ${esc(order.delivery_city)} — ${esc(order.delivery_address)}<br>${esc(t.phone)}: ${esc(order.contact_phone)}${order.company ? `<br>${esc(t.company)}: ${esc(order.company)}` : ""}</p>
 <p>${esc(t.sign)}</p>
 </body></html>`;

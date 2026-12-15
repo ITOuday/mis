@@ -1,18 +1,34 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LockKeyhole, PackageCheck, Truck } from "lucide-react";
+import {
+  ArrowLeft,
+  Banknote,
+  LockKeyhole,
+  Mail,
+  PackageCheck,
+  Truck,
+} from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useAuth } from "@/features/auth/useAuth";
 import {
-  fetchIsAdmin,
+  deliverOrder,
   getOrderDetail,
   listAllOrders,
   shipOrder,
   type AdminOrderDetail,
   type AdminOrderRow,
+  type OrderEmailKind,
+  type OrderStatus,
   type ShipResult,
 } from "@/features/orders/service";
 import { useStore } from "@/features/store/state";
+import { CatalogAdmin } from "@/features/admin/catalog/CatalogAdmin";
+import {
+  fetchStaffRole,
+  supabaseCatalogAdminApi,
+  type CatalogAdminApi,
+  type StaffRole,
+} from "@/features/admin/catalog/service";
 import {
   Money,
   StoreShell,
@@ -22,34 +38,43 @@ import {
   useText,
 } from "@/features/store/ui";
 
-// Admin order area. Access is enforced on the server: row level security returns other
-// customers' orders only to active `admin` staff, and public.mark_order_shipped() re-checks
-// the role. The checks below only decide what to render; they grant nothing.
+// Staff area. Access is enforced on the server: row level security returns other customers'
+// orders only to active `admin` staff, public.mark_order_shipped() and mark_order_delivered()
+// re-check the role, and
+// catalog writes are limited to active `admin` / `catalog_manager` staff by RLS, grants,
+// adjust_stock() and Storage policies. The checks below only decide what to render.
 
 /** Server calls used by the admin area; injectable for tests. */
 export type AdminApi = {
-  isAdmin: (userId: string) => Promise<boolean>;
+  staffRole: (userId: string) => Promise<StaffRole | null>;
   listOrders: () => Promise<AdminOrderRow[]>;
   getOrder: (id: string) => Promise<AdminOrderDetail | null>;
   ship: (input: Parameters<typeof shipOrder>[1]) => Promise<ShipResult>;
+  deliver: (orderId: string) => Promise<ShipResult>;
 };
 const supabaseAdminApi = (client: SupabaseClient): AdminApi => ({
-  isAdmin: (userId) => fetchIsAdmin(client, userId),
+  staffRole: (userId) => fetchStaffRole(client, userId),
   listOrders: () => listAllOrders(client),
   getOrder: (id) => getOrderDetail(client, id),
   ship: (input) => shipOrder(client, input),
+  deliver: (orderId) => deliverOrder(client, orderId),
 });
 
-export function AdminPage({ api }: { api?: AdminApi } = {}) {
+export function AdminPage({
+  api,
+  catalogApi,
+}: { api?: AdminApi; catalogApi?: CatalogAdminApi } = {}) {
   const { client, user, loading } = useAuth();
   const text = useText();
   const adminApi = api ?? (client ? supabaseAdminApi(client) : null);
+  const catalog =
+    catalogApi ?? (client ? supabaseCatalogAdminApi(client) : null);
   const access = useQuery({
     queryKey: ["admin", "access", user?.id],
-    queryFn: () => adminApi!.isAdmin(user!.id),
+    queryFn: () => adminApi!.staffRole(user!.id),
     enabled: !!adminApi && !!user,
   });
-  const title = text("Order administration", "إدارة الطلبات");
+  const title = text("Administration", "الإدارة");
 
   let body: React.ReactNode;
   if (loading) {
@@ -58,7 +83,7 @@ export function AdminPage({ api }: { api?: AdminApi } = {}) {
         {text("Checking your session…", "جارٍ التحقق من جلستك…")}
       </p>
     );
-  } else if (!adminApi) {
+  } else if (!adminApi || !catalog) {
     body = (
       <p role="alert">
         {text("Administration is unavailable.", "الإدارة غير متاحة حالياً.")}
@@ -91,19 +116,71 @@ export function AdminPage({ api }: { api?: AdminApi } = {}) {
         </h2>
         <p className="mt-3 text-muted-foreground">
           {text(
-            "This area is limited to authorized administrators.",
-            "هذه المنطقة مخصصة للمسؤولين المخولين فقط.",
+            "This area is limited to authorized staff.",
+            "هذه المنطقة مخصصة للموظفين المخولين فقط.",
           )}
         </p>
       </div>
     );
   } else {
-    body = <AdminOrders api={adminApi} />;
+    body = <StaffArea role={access.data} api={adminApi} catalog={catalog} />;
   }
   return (
     <StoreShell title={title} trail={text("Admin", "الإدارة")}>
       {body}
     </StoreShell>
+  );
+}
+
+/** Admins see Orders and Catalog; catalog managers see Catalog only (orders are admin-only in RLS). */
+function StaffArea({
+  role,
+  api,
+  catalog,
+}: {
+  role: StaffRole;
+  api: AdminApi;
+  catalog: CatalogAdminApi;
+}) {
+  const text = useText();
+  const [tab, setTab] = useState<"orders" | "catalog">(
+    role === "admin" ? "orders" : "catalog",
+  );
+  const tabs =
+    role === "admin"
+      ? ([
+          ["orders", text("Orders", "الطلبات")],
+          ["catalog", text("Catalog", "الكتالوج")],
+        ] as const)
+      : ([["catalog", text("Catalog", "الكتالوج")]] as const);
+  const active = role === "admin" ? tab : "catalog";
+  return (
+    <div className="space-y-6">
+      <div
+        role="tablist"
+        aria-label={text("Administration sections", "أقسام الإدارة")}
+        className="flex gap-2 border-b"
+      >
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={active === id}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${active === id ? "border-primary text-primary" : "border-transparent"}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {active === "orders" ? (
+          <AdminOrders api={api} />
+        ) : (
+          <CatalogAdmin api={catalog} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -147,6 +224,7 @@ function AdminOrders({ api }: { api: AdminApi }) {
             <th className="p-3 text-start">{text("Customer", "العميل")}</th>
             <th className="p-3 text-start">{text("City", "المدينة")}</th>
             <th className="p-3 text-start">{text("Status", "الحالة")}</th>
+            <th className="p-3 text-start">{text("Payment", "الدفع")}</th>
             <th className="p-3 text-end">{text("Total", "الإجمالي")}</th>
           </tr>
         </thead>
@@ -172,6 +250,11 @@ function AdminOrders({ api }: { api: AdminApi }) {
               <td className="p-3">
                 <StatusBadge status={order.status} />
               </td>
+              <td className="p-3">
+                {order.payment_status === "paid"
+                  ? text("Paid (cash)", "مدفوع (نقداً)")
+                  : text("Cash on delivery", "عند الاستلام")}
+              </td>
               <td className="p-3 text-end">
                 <Money value={order.total_lyd} />
               </td>
@@ -183,15 +266,17 @@ function AdminOrders({ api }: { api: AdminApi }) {
   );
 }
 
-function StatusBadge({ status }: { status: "placed" | "shipped" }) {
+export function StatusBadge({ status }: { status: OrderStatus }) {
   const text = useText();
   return (
     <span
-      className={`border px-2 py-1 text-xs font-bold ${status === "shipped" ? "border-primary text-primary" : ""}`}
+      className={`border px-2 py-1 text-xs font-bold ${status === "delivered" ? "border-primary bg-primary text-primary-foreground" : status === "shipped" ? "border-primary text-primary" : ""}`}
     >
-      {status === "shipped"
-        ? text("Shipped", "تم الشحن")
-        : text("Placed", "جديد")}
+      {status === "delivered"
+        ? text("Delivered", "تم التسليم")
+        : status === "shipped"
+          ? text("Shipped", "تم الشحن")
+          : text("Placed", "جديد")}
     </span>
   );
 }
@@ -219,6 +304,25 @@ function AdminOrderView({
   const [dispatched, setDispatched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ShipResult | null>(null);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
+  const [handedOver, setHandedOver] = useState(false);
+  const [cashCollected, setCashCollected] = useState(false);
+  const [deliverResult, setDeliverResult] = useState<ShipResult | null>(null);
+
+  async function deliver() {
+    setBusy(true);
+    try {
+      setDeliverResult(await api.deliver(id));
+    } catch {
+      setDeliverResult({ status: "error" });
+    } finally {
+      setBusy(false);
+      setConfirmingDelivery(false);
+      setHandedOver(false);
+      setCashCollected(false);
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+    }
+  }
 
   async function ship(values: {
     carrier: string;
@@ -256,8 +360,11 @@ function AdminOrderView({
     );
   const o = order.data;
   const shippedEmail = o.emails.find((e) => e.kind === "shipped");
-  const notificationPending =
-    o.status === "shipped" && shippedEmail?.status !== "sent";
+  const isShipped = o.status === "shipped" || o.status === "delivered";
+  const notificationPending = isShipped && shippedEmail?.status !== "sent";
+  const deliveredEmail = o.emails.find((e) => e.kind === "delivered");
+  const receiptPending =
+    o.status === "delivered" && deliveredEmail?.status !== "sent";
 
   return (
     <div className="space-y-6">
@@ -342,7 +449,7 @@ function AdminOrderView({
           {text("Shipping", "الشحن")}
         </h3>
         {result && <ShipFeedback result={result} />}
-        {o.status === "shipped" ? (
+        {isShipped ? (
           <div className="space-y-2 text-sm">
             <p className="flex items-center gap-2 font-semibold">
               <PackageCheck size={18} className="text-primary" />
@@ -499,14 +606,204 @@ function AdminOrderView({
           </div>
         )}
       </section>
+
+      {isShipped && (
+        <section className={`${panel} space-y-4`}>
+          <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+            <Banknote size={20} />
+            {text("Delivery & payment", "التسليم والدفع")}
+          </h3>
+          {deliverResult && <DeliverFeedback result={deliverResult} />}
+          {o.status === "delivered" ? (
+            <div className="space-y-2 text-sm">
+              <p className="flex items-center gap-2 font-semibold">
+                <PackageCheck size={18} className="text-primary" />
+                {text("Delivered", "تم التسليم")}:{" "}
+                {o.delivered_at
+                  ? new Date(o.delivered_at).toLocaleString()
+                  : ""}
+              </p>
+              <p>
+                {text("Cash collected", "المبلغ المحصّل")}:{" "}
+                <strong>
+                  <Money value={o.amount_collected_lyd ?? o.total_lyd} />
+                </strong>
+                {o.paid_at ? ` · ${new Date(o.paid_at).toLocaleString()}` : ""}
+              </p>
+              {receiptPending && (
+                <button
+                  className={button}
+                  disabled={busy}
+                  onClick={() => void deliver()}
+                >
+                  {busy
+                    ? text("Sending…", "جارٍ الإرسال…")
+                    : text(
+                        "Retry delivery receipt email",
+                        "إعادة إرسال بريد التسليم",
+                      )}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4 text-sm">
+              <p>
+                {text("Payment", "الدفع")}:{" "}
+                {text(
+                  "cash on delivery, amount to collect",
+                  "نقداً عند الاستلام، المبلغ المطلوب",
+                )}
+                :{" "}
+                <strong>
+                  <Money value={o.total_lyd} />
+                </strong>
+              </p>
+              {!confirmingDelivery ? (
+                <button
+                  className={button}
+                  onClick={() => setConfirmingDelivery(true)}
+                >
+                  {text(
+                    "Mark as delivered & payment collected",
+                    "تحديد كمسلَّم وتم تحصيل الدفع",
+                  )}
+                </button>
+              ) : (
+                <div
+                  role="dialog"
+                  aria-modal="false"
+                  aria-label={text("Confirm delivery", "تأكيد التسليم")}
+                  className="space-y-3 border border-primary p-4"
+                >
+                  <p className="font-semibold">
+                    {text(
+                      `Record ${o.order_number} as delivered and paid? The customer receives a delivery receipt now and a satisfaction survey later.`,
+                      `تسجيل الطلب ${o.order_number} كمسلَّم ومدفوع؟ سيتلقى العميل إيصال التسليم الآن واستبيان الرضا لاحقاً.`,
+                    )}
+                  </p>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={handedOver}
+                      onChange={(e) => setHandedOver(e.target.checked)}
+                    />
+                    {text(
+                      "I confirm the order was handed to the customer.",
+                      "أؤكد أن الطلب سُلّم للعميل.",
+                    )}
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={cashCollected}
+                      onChange={(e) => setCashCollected(e.target.checked)}
+                    />
+                    <span>
+                      {text(
+                        "I confirm the full amount was collected in cash:",
+                        "أؤكد تحصيل المبلغ كاملاً نقداً:",
+                      )}{" "}
+                      <Money value={o.total_lyd} />
+                    </span>
+                  </label>
+                  <div className="flex gap-3">
+                    <button
+                      className={button}
+                      disabled={!handedOver || !cashCollected || busy}
+                      onClick={() => void deliver()}
+                    >
+                      {busy
+                        ? text("Saving…", "جارٍ الحفظ…")
+                        : text("Confirm delivery", "تأكيد التسليم")}
+                    </button>
+                    <button
+                      className="underline"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmingDelivery(false);
+                        setHandedOver(false);
+                        setCashCollected(false);
+                      }}
+                    >
+                      {text("Cancel", "إلغاء")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className={`${panel} space-y-3`}>
+        <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+          <Mail size={20} />
+          {text("Customer emails", "رسائل العميل")}
+        </h3>
+        <ul
+          className="divide-y text-sm"
+          aria-label={text("Customer emails", "رسائل العميل")}
+        >
+          {(["confirmation", "shipped", "delivered", "survey"] as const).map(
+            (kind) => {
+              const email = o.emails.find((e) => e.kind === kind);
+              return (
+                <li
+                  key={kind}
+                  className="flex flex-wrap justify-between gap-2 py-2"
+                >
+                  <span>{emailKindText(kind, text)}</span>
+                  <span>
+                    <strong>
+                      {email
+                        ? emailStatusText(email.status, text, email.send_after)
+                        : text("Not scheduled", "غير مجدول")}
+                    </strong>
+                    {email?.last_error && email.status !== "sent"
+                      ? ` (${email.last_error})`
+                      : ""}
+                  </span>
+                </li>
+              );
+            },
+          )}
+        </ul>
+      </section>
     </div>
   );
+}
+
+function emailKindText(
+  kind: OrderEmailKind,
+  text: (en: string, ar: string) => string,
+) {
+  switch (kind) {
+    case "confirmation":
+      return text("Order confirmation", "تأكيد الطلب");
+    case "shipped":
+      return text("Shipping notice", "إشعار الشحن");
+    case "delivered":
+      return text("Delivery receipt", "إيصال التسليم");
+    case "survey":
+      return text("Satisfaction survey", "استبيان الرضا");
+  }
 }
 
 function emailStatusText(
   status: string | undefined,
   text: (en: string, ar: string) => string,
+  sendAfter?: string,
 ) {
+  if (
+    status === "pending" &&
+    sendAfter &&
+    new Date(sendAfter).getTime() > Date.now()
+  ) {
+    const when = new Date(sendAfter).toLocaleString();
+    return text(`Scheduled for ${when}`, `مجدول في ${when}`);
+  }
   switch (status) {
     case "sent":
       return text("Sent", "تم الإرسال");
@@ -575,6 +872,59 @@ function ShipFeedback({ result }: { result: ShipResult }) {
             "Order marked as shipped, but the customer notification FAILED. Retrying is safe: it will not change the order again or send duplicates.",
             "تم تحديد الطلب كمشحون، لكن فشل إشعار العميل. إعادة المحاولة آمنة ولن تكرر التغيير أو الرسالة.",
           )}
+    </p>
+  );
+}
+
+function DeliverFeedback({ result }: { result: ShipResult }) {
+  const text = useText();
+  if (result.status !== "delivered") {
+    const message =
+      result.status === "not_authorized" ||
+      result.status === "not_authenticated"
+        ? text(
+            "You are not authorized to record deliveries.",
+            "ليست لديك صلاحية تسجيل التسليم.",
+          )
+        : result.status === "order_not_shipped"
+          ? text(
+              "The order must be marked as shipped first.",
+              "يجب تحديد الطلب كمشحون أولاً.",
+            )
+          : text(
+              "The order could not be updated. Nothing was changed; you can retry.",
+              "تعذر تحديث الطلب. لم يتم تغيير شيء؛ يمكنك إعادة المحاولة.",
+            );
+    return (
+      <p
+        role="alert"
+        className="border border-destructive p-3 text-sm text-destructive"
+      >
+        {message}
+      </p>
+    );
+  }
+  if (result.email === "sent" || result.email === "already_sent")
+    return (
+      <p
+        role="status"
+        className="border-s-4 border-primary bg-accent p-3 text-sm"
+      >
+        {text(
+          "Delivery and payment recorded. The customer received a receipt; the satisfaction survey is scheduled.",
+          "تم تسجيل التسليم والدفع. تلقى العميل الإيصال، واستبيان الرضا مجدول.",
+        )}
+      </p>
+    );
+  return (
+    <p
+      role="alert"
+      className="border border-destructive p-3 text-sm text-destructive"
+    >
+      {text(
+        "Delivery and payment recorded, but the receipt email was NOT sent. Retrying is safe: it will not change the order again or send duplicates.",
+        "تم تسجيل التسليم والدفع، لكن لم يُرسل بريد الإيصال. إعادة المحاولة آمنة ولن تكرر التغيير أو الرسالة.",
+      )}
     </p>
   );
 }

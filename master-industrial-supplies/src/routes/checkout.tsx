@@ -7,7 +7,7 @@ export const Route = createFileRoute("/checkout")({
       {
         name: "description",
         content:
-          "Enter delivery details and place your order. No online payment is taken; our team confirms delivery.",
+          "Enter delivery details and place your order. Pay in cash on delivery; no online payment is taken.",
       },
     ],
   }),

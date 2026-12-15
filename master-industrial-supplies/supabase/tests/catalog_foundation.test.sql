@@ -14,9 +14,14 @@ select is((select array_agg(sort_order order by sort_order) from categories wher
           array[0,1,2,3,4,5,6,7]::smallint[], 'department sort orders are 0..7');
 select is((select count(*)::int from categories where kind = 'subcategory'
            and sort_order not between 0 and 3), 0, 'subcategory sort orders are 0..3');
-select is((select count(*)::int from products) + (select count(*)::int from brands)
-        + (select count(*)::int from product_variants) + (select count(*)::int from product_media)
-        + (select count(*)::int from staff_members), 0, 'no products, brands, variants, media or staff are seeded');
+-- Data added after the migrations (e.g. recorded TEST rows on hosted) is ignored: anything a migration
+-- seeded would be at least as old as the category seed, which runs in one statement (one created_at).
+select is((select count(*)::int from products where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from brands where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from product_variants where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from product_media where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from staff_members where granted_at <= (select min(created_at) from categories)),
+          0, 'no products, brands, variants, media or staff are seeded');
 select ok((select bool_and(is_active and is_public) from categories), 'all seeded categories are active and public');
 
 -- ---------------------------------------------------------------- hierarchy and ordering
@@ -156,7 +161,9 @@ reset role;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
 set local role authenticated;
 select is((select count(*)::int from staff_members), 1, 'staff see only their own staff row');
-select is((select count(*)::int from products), 2, 'catalog_manager sees drafts');
+select is((select count(*)::int from products
+           where id in ('20000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002')),
+          2, 'catalog_manager sees drafts');
 select lives_ok($$ insert into brands (slug, name) values ('mgr-brand', 'Manager Brand') $$, 'catalog_manager can insert');
 select lives_ok($$ update products set name_en = 'Renamed' where slug = 'test-draft' $$, 'catalog_manager can update');
 select throws_ok($$ delete from products where slug = 'test-draft' $$, '42501', null, 'catalog_manager cannot delete products');
@@ -183,16 +190,21 @@ select is((select count(*)::int from products), 1, 'reactivating restores; hidin
 reset role;
 
 -- ---------------------------------------------------------------- functions and default privileges
-select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || '.' || p.proname) from pg_proc p
+           join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private')
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-             and has_function_privilege('anon', p.oid, 'EXECUTE')), 0, 'anon can execute no app functions');
+             and has_function_privilege('anon', p.oid, 'EXECUTE')),
+          array['public.get_order_survey', 'public.submit_order_survey'],
+          'anon can execute only the token-based survey functions');
 select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || '.' || p.proname) from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private') and p.prosecdef
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
-          array['app_private.sync_variant_stock_status', 'public.mark_order_shipped', 'public.place_order'],
-          'the only SECURITY DEFINER functions are the reviewed place_order, mark_order_shipped and stock-band trigger');
+          array['app_private.sync_variant_stock_status', 'public.adjust_stock', 'public.get_order_survey',
+                'public.mark_order_delivered', 'public.mark_order_shipped', 'public.place_order',
+                'public.submit_order_survey'],
+          'the only SECURITY DEFINER functions are the reviewed order, survey, adjust_stock and stock-band functions');
 select ok((select not prosecdef and proconfig @> array['search_path=""']
            from pg_proc where oid = 'app_private.has_staff_role(public.staff_role[])'::regprocedure),
           'has_staff_role is SECURITY INVOKER with an empty search_path');

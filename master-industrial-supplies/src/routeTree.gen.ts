@@ -24,6 +24,7 @@ import { Route as ReturnsRouteImport } from './routes/returns'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as ShopRouteImport } from './routes/shop'
+import { Route as SurveyRouteImport } from './routes/survey'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ProductProductIdRouteImport } from './routes/product.$productId'
 
@@ -102,6 +103,11 @@ const ShopRoute = ShopRouteImport.update({
   path: '/shop',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SurveyRoute = SurveyRouteImport.update({
+  id: '/survey',
+  path: '/survey',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/shop': typeof ShopRoute
+  '/survey': typeof SurveyRoute
   '/terms': typeof TermsRoute
   '/product/$productId': typeof ProductProductIdRoute
 }
@@ -148,6 +155,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/shop': typeof ShopRoute
+  '/survey': typeof SurveyRoute
   '/terms': typeof TermsRoute
   '/product/$productId': typeof ProductProductIdRoute
 }
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/shop': typeof ShopRoute
+  '/survey': typeof SurveyRoute
   '/terms': typeof TermsRoute
   '/product/$productId': typeof ProductProductIdRoute
 }
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/shop'
+    | '/survey'
     | '/terms'
     | '/product/$productId'
   fileRoutesByTo: FileRoutesByTo
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/shop'
+    | '/survey'
     | '/terms'
     | '/product/$productId'
   id:
@@ -227,6 +238,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/shop'
+    | '/survey'
     | '/terms'
     | '/product/$productId'
   fileRoutesById: FileRoutesById
@@ -247,6 +259,7 @@ export interface RootRouteChildren {
   SearchRoute: typeof SearchRoute
   ServicesRoute: typeof ServicesRoute
   ShopRoute: typeof ShopRoute
+  SurveyRoute: typeof SurveyRoute
   TermsRoute: typeof TermsRoute
   ProductProductIdRoute: typeof ProductProductIdRoute
 }
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShopRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/survey': {
+      id: '/survey'
+      path: '/survey'
+      fullPath: '/survey'
+      preLoaderRoute: typeof SurveyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terms': {
       id: '/terms'
       path: '/terms'
@@ -391,6 +411,7 @@ const rootRouteChildren: RootRouteChildren = {
   SearchRoute: SearchRoute,
   ServicesRoute: ServicesRoute,
   ShopRoute: ShopRoute,
+  SurveyRoute: SurveyRoute,
   TermsRoute: TermsRoute,
   ProductProductIdRoute: ProductProductIdRoute,
 }

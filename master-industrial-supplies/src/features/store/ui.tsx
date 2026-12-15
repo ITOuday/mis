@@ -147,12 +147,6 @@ export function SiteHeader() {
           <a href="/shop" className="shrink-0 font-bold text-primary">
             {t.all}
           </a>
-          <a
-            href="/brands"
-            className="shrink-0 font-semibold hover:text-primary"
-          >
-            {text("Brands", "العلامات")}
-          </a>
           {t.catList.map((name, i) => (
             <a
               key={name}

@@ -596,7 +596,7 @@ Files:
   orders_checkout 93/93; also when both new files are applied in one transaction; rollback then
   reapply is clean.
 - Storefront: `/brands` page (logo tiles, sub-brands under their parent, trademark note); "Our
-  brands" strip on the home page; "Brands" in the header and footer; `/shop?brand=<slug>` filter
+  brands" strip on the home page; "Our brands" in the footer; `/shop?brand=<slug>` filter
   with a brand banner (logo, parent link, sub-brands, website). A parent brand's page includes
   its sub-brands' products. The brand on product pages links to its products. Files:
   `src/features/store/brands.ts`, `BrandsPage.tsx`, `src/routes/brands.tsx`.

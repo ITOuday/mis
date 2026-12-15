@@ -184,17 +184,6 @@ export async function listMyOrders(client: SupabaseClient, userId: string) {
 
 // ------------------------------------------------------------------ admin
 
-/** UX hint only: whether the signed-in user has an active admin row. The server re-checks. */
-export async function fetchIsAdmin(client: SupabaseClient, userId: string) {
-  const { data, error } = await client
-    .from("staff_members")
-    .select("role, is_active")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return !!data && data.is_active === true && data.role === "admin";
-}
-
 export type AdminOrderRow = OrderSummaryRow & {
   contact_name: string;
   company: string | null;

@@ -153,12 +153,9 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
 - For an approved connection check, a temporary `public.todos` table with RLS
   and one row was created, read successfully from the app, and then dropped
   after the user approved its removal. The hosted public schema is empty again.
-- Historical create/drop migrations remain in
-  `supabase/migrations/`:
-  - `20261215010537_create_todos_connection_check.sql`
-  - `20261215010938_drop_todos_connection_check.sql`
-- These files document the completed temporary check; do not remove or rewrite
-  them. Follow `AGENTS.md` for the approved database/schema workflow; do not
+- Historical create/drop migrations for that temporary check remain only in
+  the original downloaded workspace; they are not present in this GitHub
+  branch. Follow `AGENTS.md` for the approved database/schema workflow; do not
   make schema changes outside that process.
 
 ## Not implemented yet

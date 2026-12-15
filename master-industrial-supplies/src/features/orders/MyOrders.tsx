@@ -40,16 +40,20 @@ export function MyOrders() {
               <span className="font-semibold">{order.order_number}</span>
               <span>{new Date(order.placed_at).toLocaleDateString()}</span>
               <span>
-                {order.status === "delivered"
-                  ? text("Delivered", "تم التسليم")
-                  : order.status === "shipped"
-                    ? text("Shipped", "تم الشحن")
-                    : text("Received", "تم الاستلام")}
+                {order.status === "cancelled"
+                  ? text("Cancelled", "ملغى")
+                  : order.status === "delivered"
+                    ? text("Delivered", "تم التسليم")
+                    : order.status === "shipped"
+                      ? text("Shipped", "تم الشحن")
+                      : text("Received", "تم الاستلام")}
               </span>
               <span>
-                {order.payment_status === "paid"
-                  ? text("Paid", "مدفوع")
-                  : text("Pay on delivery", "الدفع عند الاستلام")}
+                {order.status === "cancelled"
+                  ? text("Nothing charged", "لم يُحصّل أي مبلغ")
+                  : order.payment_status === "paid"
+                    ? text("Paid", "مدفوع")
+                    : text("Pay on delivery", "الدفع عند الاستلام")}
               </span>
               <Money value={order.total_lyd} />
             </li>

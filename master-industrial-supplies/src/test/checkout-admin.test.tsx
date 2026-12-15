@@ -436,7 +436,7 @@ describe("cart quantity", () => {
 const detail = {
   id: ORDER_ID,
   order_number: "MIS-000001",
-  status: "placed" as "placed" | "shipped" | "delivered",
+  status: "placed" as "placed" | "shipped" | "delivered" | "cancelled",
   placed_at: "2026-12-15T10:00:00Z",
   total_lyd: 2,
   subtotal_lyd: 2,
@@ -445,6 +445,17 @@ const detail = {
   paid_at: null as string | null,
   amount_collected_lyd: null as number | null,
   delivered_at: null as string | null,
+  delivery_attempts: 0,
+  last_delivery_attempt_at: null as string | null,
+  cancelled_at: null as string | null,
+  cancel_reason: null as
+    "customer_request" | "delivery_failed" | "out_of_stock" | "other" | null,
+  restocked: null as boolean | null,
+  events: [] as {
+    kind: "delivery_failed" | "cancelled";
+    note: string | null;
+    created_at: string;
+  }[],
   item_count: 2,
   customer_id: verifiedUser.id,
   contact_name: "Test Buyer",
@@ -473,7 +484,12 @@ const detail = {
   emails: [
     {
       kind: "confirmation" as
-        "confirmation" | "shipped" | "delivered" | "survey",
+        | "confirmation"
+        | "shipped"
+        | "delivered"
+        | "survey"
+        | "delivery_failed"
+        | "cancelled",
       status: "sent",
       recipient: "delivered@resend.dev",
       attempts: 1,
@@ -496,6 +512,16 @@ function adminApi(overrides: Partial<AdminApi> = {}): AdminApi {
     })),
     deliver: vi.fn(async () => ({
       status: "delivered",
+      changed: true,
+      email: "sent" as const,
+    })),
+    cancel: vi.fn(async () => ({
+      status: "cancelled",
+      changed: true,
+      email: "sent" as const,
+    })),
+    failDelivery: vi.fn(async () => ({
+      status: "delivery_failed",
       changed: true,
       email: "sent" as const,
     })),
@@ -708,6 +734,139 @@ describe("admin delivery and payment", () => {
     expect(container.textContent).toContain("resend 500");
     await click(buttonNamed("Retry delivery receipt email"));
     expect(api.deliver).toHaveBeenCalledWith(ORDER_ID);
+  });
+});
+
+describe("admin cancel and failed delivery", () => {
+  const shipped = {
+    ...detail,
+    status: "shipped" as const,
+    shipped_at: "2026-12-16T09:00:00Z",
+  };
+
+  it("cancels an unshipped order only with a confirmation and a note for 'other'", async () => {
+    const api = adminApi();
+    await render(<AdminPage api={api} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    await click(buttonNamed("Cancel order…"));
+    const dialog = () =>
+      container.querySelector('[role="dialog"][aria-label="Cancel order"]')!;
+    expect(dialog().textContent).toContain("reserved stock becomes available");
+    expect(dialog().querySelector('input[name="restock"]')).toBeNull();
+    const confirmButton = () => buttonNamed("Confirm cancellation")!;
+    expect(confirmButton().disabled).toBe(true);
+    await click(dialog().querySelector('input[type="checkbox"]'));
+    expect(confirmButton().disabled).toBe(false);
+    const select = dialog().querySelector("select")!;
+    await act(async () => {
+      select.value = "other";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(confirmButton().disabled).toBe(true);
+    await type(dialog().querySelector("textarea")!, "Duplicate order");
+    await click(confirmButton());
+    expect(api.cancel).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      reason: "other",
+      restock: null,
+      note: "Duplicate order",
+    });
+    expect(container.textContent).toContain(
+      "Order cancelled. The customer was notified.",
+    );
+  });
+
+  it("asks whether shipped goods came back before cancelling", async () => {
+    const api = adminApi({ getOrder: vi.fn(async () => shipped) });
+    await render(<AdminPage api={api} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    await click(buttonNamed("Cancel order…"));
+    await click(
+      container.querySelector(
+        '[aria-label="Cancel order"] input[type="checkbox"]',
+      ),
+    );
+    expect(buttonNamed("Confirm cancellation")!.disabled).toBe(true);
+    await click(container.querySelectorAll('input[name="restock"]')[0]);
+    await click(buttonNamed("Confirm cancellation"));
+    expect(api.cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "customer_request", restock: true }),
+    );
+  });
+
+  it("records a failed delivery attempt with the expected count", async () => {
+    const api = adminApi({
+      getOrder: vi.fn(async () => ({
+        ...shipped,
+        delivery_attempts: 1,
+        last_delivery_attempt_at: "2026-12-16T12:00:00Z",
+      })),
+    });
+    await render(<AdminPage api={api} />, verifiedUser);
+    await click(buttonNamed("MIS-000001"));
+    expect(container.textContent).toContain("Failed delivery attempts: 1");
+    await click(buttonNamed("Record failed delivery attempt"));
+    await type(
+      container.querySelector<HTMLTextAreaElement>(
+        '[aria-label="Failed delivery"] textarea',
+      )!,
+      "Phone off",
+    );
+    await click(buttonNamed("Record attempt"));
+    expect(api.failDelivery).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      expectedAttempts: 1,
+      note: "Phone off",
+    });
+    expect(container.textContent).toContain("Failed attempt recorded");
+  });
+
+  it("shows a cancelled order without ship, deliver or cancel actions", async () => {
+    const cancelled = {
+      ...detail,
+      status: "cancelled" as const,
+      cancelled_at: "2026-12-16T10:00:00Z",
+      cancel_reason: "out_of_stock" as const,
+      restocked: true,
+      events: [
+        {
+          kind: "cancelled" as const,
+          note: "Supplier delay",
+          created_at: "2026-12-16T10:00:00Z",
+        },
+      ],
+    };
+    await render(
+      <AdminPage api={adminApi({ getOrder: vi.fn(async () => cancelled) })} />,
+      verifiedUser,
+    );
+    await click(buttonNamed("MIS-000001"));
+    expect(container.textContent).toContain(
+      "Not shipped: the order was cancelled.",
+    );
+    expect(container.textContent).toContain("Out of stock");
+    expect(container.textContent).toContain("Supplier delay");
+    expect(buttonNamed("Mark as shipped & notify customer")).toBeUndefined();
+    expect(buttonNamed("Cancel order…")).toBeUndefined();
+    expect(buttonNamed("Mark as delivered")).toBeUndefined();
+  });
+
+  it("offers no cancellation for a delivered order", async () => {
+    const delivered = {
+      ...shipped,
+      status: "delivered" as const,
+      payment_status: "paid" as const,
+      paid_at: "2026-12-17T12:00:00Z",
+      amount_collected_lyd: 2,
+      delivered_at: "2026-12-17T12:00:00Z",
+    };
+    await render(
+      <AdminPage api={adminApi({ getOrder: vi.fn(async () => delivered) })} />,
+      verifiedUser,
+    );
+    await click(buttonNamed("MIS-000001"));
+    expect(buttonNamed("Cancel order…")).toBeUndefined();
+    expect(buttonNamed("Record failed delivery attempt")).toBeUndefined();
   });
 });
 

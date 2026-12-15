@@ -335,3 +335,139 @@ export async function handleDispatch(
     return json(500, { status: "error" });
   }
 }
+
+const orderActionErrors: Record<string, number> = {
+  not_authenticated: 401,
+  not_authorized: 403,
+  invalid_request: 400,
+  invalid_note: 400,
+  note_required: 400,
+  cancel_not_confirmed: 400,
+  restock_not_specified: 400,
+  order_not_found: 404,
+  order_not_shipped: 409,
+  order_cancelled: 409,
+  order_already_delivered: 409,
+  customer_email_missing: 409,
+};
+const cancelReasons = new Set([
+  "customer_request",
+  "delivery_failed",
+  "out_of_stock",
+  "other",
+]);
+
+/** Runs an admin order RPC as the caller, then sends the email it queued (if any). */
+async function adminOrderAction(
+  request: Request,
+  env: HandlerEnv,
+  options: {
+    label: string;
+    rpc: string;
+    args: (
+      body: Record<string, unknown>,
+      orderId: string,
+    ) => Record<string, unknown> | null;
+    email: OrderEmailKind;
+    status: string;
+    fields: string[];
+  },
+): Promise<Response> {
+  const auth = preflight(request);
+  if (auth instanceof Response) return auth;
+  const body = await readBody(request);
+  const orderId = body?.["order_id"];
+  if (!body || typeof orderId !== "string" || !uuidPattern.test(orderId)) {
+    return json(400, { status: "invalid_request" });
+  }
+  const args = options.args(body, orderId);
+  if (!args) return json(400, { status: "invalid_request" });
+  try {
+    const { data, error } = await env.client(auth).rpc(options.rpc, args);
+    if (error) {
+      const code = error.message in orderActionErrors ? error.message : "error";
+      return json(orderActionErrors[code] ?? 400, { status: code });
+    }
+    const result = (data ?? {}) as Record<string, unknown>;
+    const email = await sendOrderEmail(orderId, options.email, emailDeps(env));
+    const extra: Record<string, unknown> = {};
+    for (const field of options.fields) extra[field] = result[field] ?? null;
+    return json(
+      email.status === "sent" || email.status === "already_sent" ? 200 : 207,
+      {
+        status: options.status,
+        changed: result["changed"] === true,
+        ...extra,
+        email: email.status,
+      },
+    );
+  } catch (error) {
+    console.error(
+      `${options.label} failed:`,
+      error instanceof Error ? error.message : "unknown",
+    );
+    return json(500, { status: "error" });
+  }
+}
+
+const noteFrom = (body: Record<string, unknown>) => {
+  const note = body["note"];
+  return typeof note === "string" && note.trim() ? note.trim() : null;
+};
+
+/**
+ * POST {order_id, reason, confirmed: true, restock?: boolean, note?}
+ * Cancels the order as the caller (public.cancel_order checks the admin role, releases or
+ * returns stock and queues the cancellation email), then sends that email. Safe to retry.
+ */
+export function handleCancel(request: Request, env: HandlerEnv) {
+  return adminOrderAction(request, env, {
+    label: "cancel order",
+    rpc: "cancel_order",
+    args: (body, orderId) => {
+      const reason = body["reason"];
+      if (typeof reason !== "string" || !cancelReasons.has(reason)) return null;
+      const restock = body["restock"];
+      return {
+        p_order_id: orderId,
+        p_reason: reason,
+        p_confirmed: body["confirmed"] === true,
+        p_restock: typeof restock === "boolean" ? restock : null,
+        p_note: noteFrom(body),
+      };
+    },
+    email: "cancelled",
+    status: "cancelled",
+    fields: ["cancelled_at", "restocked"],
+  });
+}
+
+/**
+ * POST {order_id, expected_attempts, note?}
+ * Records a failed delivery attempt as the caller (public.record_failed_delivery checks the admin
+ * role; expected_attempts makes a retry harmless) and sends the customer the one-time
+ * "we couldn't deliver" email.
+ */
+export function handleFailedDelivery(request: Request, env: HandlerEnv) {
+  return adminOrderAction(request, env, {
+    label: "record failed delivery",
+    rpc: "record_failed_delivery",
+    args: (body, orderId) => {
+      const expected = body["expected_attempts"];
+      if (
+        typeof expected !== "number" ||
+        !Number.isInteger(expected) ||
+        expected < 0
+      )
+        return null;
+      return {
+        p_order_id: orderId,
+        p_expected_attempts: expected,
+        p_note: noteFrom(body),
+      };
+    },
+    email: "delivery_failed",
+    status: "delivery_failed",
+    fields: ["delivery_attempts", "last_delivery_attempt_at"],
+  });
+}

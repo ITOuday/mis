@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Ban,
   Banknote,
   LockKeyhole,
   Mail,
@@ -11,12 +12,15 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useAuth } from "@/features/auth/useAuth";
 import {
+  cancelOrder,
   deliverOrder,
+  recordFailedDelivery,
   getOrderDetail,
   listAllOrders,
   shipOrder,
   type AdminOrderDetail,
   type AdminOrderRow,
+  type CancelReason,
   type OrderEmailKind,
   type OrderStatus,
   type ShipResult,
@@ -51,6 +55,10 @@ export type AdminApi = {
   getOrder: (id: string) => Promise<AdminOrderDetail | null>;
   ship: (input: Parameters<typeof shipOrder>[1]) => Promise<ShipResult>;
   deliver: (orderId: string) => Promise<ShipResult>;
+  cancel: (input: Parameters<typeof cancelOrder>[1]) => Promise<ShipResult>;
+  failDelivery: (
+    input: Parameters<typeof recordFailedDelivery>[1],
+  ) => Promise<ShipResult>;
 };
 const supabaseAdminApi = (client: SupabaseClient): AdminApi => ({
   staffRole: (userId) => fetchStaffRole(client, userId),
@@ -58,6 +66,8 @@ const supabaseAdminApi = (client: SupabaseClient): AdminApi => ({
   getOrder: (id) => getOrderDetail(client, id),
   ship: (input) => shipOrder(client, input),
   deliver: (orderId) => deliverOrder(client, orderId),
+  cancel: (input) => cancelOrder(client, input),
+  failDelivery: (input) => recordFailedDelivery(client, input),
 });
 
 export function AdminPage({
@@ -251,9 +261,11 @@ function AdminOrders({ api }: { api: AdminApi }) {
                 <StatusBadge status={order.status} />
               </td>
               <td className="p-3">
-                {order.payment_status === "paid"
-                  ? text("Paid (cash)", "مدفوع (نقداً)")
-                  : text("Cash on delivery", "عند الاستلام")}
+                {order.status === "cancelled"
+                  ? text("Not collected", "لم يُحصّل")
+                  : order.payment_status === "paid"
+                    ? text("Paid (cash)", "مدفوع (نقداً)")
+                    : text("Cash on delivery", "عند الاستلام")}
               </td>
               <td className="p-3 text-end">
                 <Money value={order.total_lyd} />
@@ -270,13 +282,15 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
   const text = useText();
   return (
     <span
-      className={`border px-2 py-1 text-xs font-bold ${status === "delivered" ? "border-primary bg-primary text-primary-foreground" : status === "shipped" ? "border-primary text-primary" : ""}`}
+      className={`border px-2 py-1 text-xs font-bold ${status === "delivered" ? "border-primary bg-primary text-primary-foreground" : status === "shipped" ? "border-primary text-primary" : status === "cancelled" ? "border-destructive text-destructive" : ""}`}
     >
-      {status === "delivered"
-        ? text("Delivered", "تم التسليم")
-        : status === "shipped"
-          ? text("Shipped", "تم الشحن")
-          : text("Placed", "جديد")}
+      {status === "cancelled"
+        ? text("Cancelled", "ملغى")
+        : status === "delivered"
+          ? text("Delivered", "تم التسليم")
+          : status === "shipped"
+            ? text("Shipped", "تم الشحن")
+            : text("Placed", "جديد")}
     </span>
   );
 }
@@ -449,7 +463,7 @@ function AdminOrderView({
           {text("Shipping", "الشحن")}
         </h3>
         {result && <ShipFeedback result={result} />}
-        {isShipped ? (
+        {o.shipped_at ? (
           <div className="space-y-2 text-sm">
             <p className="flex items-center gap-2 font-semibold">
               <PackageCheck size={18} className="text-primary" />
@@ -494,6 +508,13 @@ function AdminOrderView({
               </button>
             )}
           </div>
+        ) : o.status !== "placed" ? (
+          <p className="text-sm text-muted-foreground">
+            {text(
+              "Not shipped: the order was cancelled.",
+              "لم يُشحن: تم إلغاء الطلب.",
+            )}
+          </p>
         ) : (
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -737,6 +758,29 @@ function AdminOrderView({
         </section>
       )}
 
+      {o.status === "shipped" && <FailedDeliverySection api={api} order={o} />}
+      {o.status !== "delivered" && <CancelSection api={api} order={o} />}
+      {o.events.length > 0 && (
+        <section className={`${panel} space-y-3`}>
+          <h3 className="font-display text-xl font-bold">
+            {text("Staff notes", "ملاحظات الفريق")}
+          </h3>
+          <ul className="divide-y text-sm">
+            {o.events.map((event, index) => (
+              <li key={index} className="py-2">
+                <strong>
+                  {event.kind === "cancelled"
+                    ? text("Cancelled", "إلغاء")
+                    : text("Failed delivery attempt", "محاولة تسليم فاشلة")}
+                </strong>{" "}
+                · {new Date(event.created_at).toLocaleString()}
+                {event.note ? ` — ${event.note}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className={`${panel} space-y-3`}>
         <h3 className="flex items-center gap-2 font-display text-xl font-bold">
           <Mail size={20} />
@@ -746,8 +790,22 @@ function AdminOrderView({
           className="divide-y text-sm"
           aria-label={text("Customer emails", "رسائل العميل")}
         >
-          {(["confirmation", "shipped", "delivered", "survey"] as const).map(
-            (kind) => {
+          {(
+            [
+              "confirmation",
+              "shipped",
+              "delivery_failed",
+              "delivered",
+              "survey",
+              "cancelled",
+            ] as const
+          )
+            .filter(
+              (kind) =>
+                (kind !== "delivery_failed" && kind !== "cancelled") ||
+                o.emails.some((e) => e.kind === kind),
+            )
+            .map((kind) => {
               const email = o.emails.find((e) => e.kind === kind);
               return (
                 <li
@@ -767,8 +825,7 @@ function AdminOrderView({
                   </span>
                 </li>
               );
-            },
-          )}
+            })}
         </ul>
       </section>
     </div>
@@ -788,6 +845,10 @@ function emailKindText(
       return text("Delivery receipt", "إيصال التسليم");
     case "survey":
       return text("Satisfaction survey", "استبيان الرضا");
+    case "delivery_failed":
+      return text("Failed delivery notice", "إشعار تعذّر التسليم");
+    case "cancelled":
+      return text("Cancellation notice", "إشعار الإلغاء");
   }
 }
 
@@ -926,5 +987,452 @@ function DeliverFeedback({ result }: { result: ShipResult }) {
         "تم تسجيل التسليم والدفع، لكن لم يُرسل بريد الإيصال. إعادة المحاولة آمنة ولن تكرر التغيير أو الرسالة.",
       )}
     </p>
+  );
+}
+
+type OrderDetail = AdminOrderDetail;
+
+function useOrderRefresh() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: ["admin"] });
+}
+
+function ActionFeedback({
+  result,
+  okStatus,
+  okText,
+}: {
+  result: ShipResult;
+  okStatus: string;
+  okText: string;
+}) {
+  const text = useText();
+  if (result.status !== okStatus) {
+    const message =
+      result.status === "not_authorized" ||
+      result.status === "not_authenticated"
+        ? text(
+            "You are not authorized to change orders.",
+            "ليست لديك صلاحية تعديل الطلبات.",
+          )
+        : result.status === "order_already_delivered"
+          ? text(
+              "A delivered order cannot be cancelled.",
+              "لا يمكن إلغاء طلب تم تسليمه.",
+            )
+          : result.status === "note_required"
+            ? text(
+                "Please add a note explaining the reason.",
+                "يرجى إضافة ملاحظة توضح السبب.",
+              )
+            : text(
+                "The order could not be updated. Nothing was changed; you can retry.",
+                "تعذر تحديث الطلب. لم يتم تغيير شيء؛ يمكنك إعادة المحاولة.",
+              );
+    return (
+      <p
+        role="alert"
+        className="border border-destructive p-3 text-sm text-destructive"
+      >
+        {message}
+      </p>
+    );
+  }
+  if (result.email === "sent" || result.email === "already_sent")
+    return (
+      <p
+        role="status"
+        className="border-s-4 border-primary bg-accent p-3 text-sm"
+      >
+        {okText}
+      </p>
+    );
+  return (
+    <p
+      role="alert"
+      className="border border-destructive p-3 text-sm text-destructive"
+    >
+      {text(
+        "Saved, but the customer email was NOT sent. Retrying is safe: it will not change the order again or send duplicates.",
+        "تم الحفظ، لكن لم يُرسل بريد العميل. إعادة المحاولة آمنة ولن تكرر التغيير أو الرسالة.",
+      )}
+    </p>
+  );
+}
+
+function FailedDeliverySection({
+  api,
+  order,
+}: {
+  api: AdminApi;
+  order: OrderDetail;
+}) {
+  const text = useText();
+  const refresh = useOrderRefresh();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ShipResult | null>(null);
+  const noticeEmail = order.emails.find((e) => e.kind === "delivery_failed");
+
+  async function submit(expectedAttempts: number, attemptNote: string) {
+    setBusy(true);
+    try {
+      setResult(
+        await api.failDelivery({
+          orderId: order.id,
+          expectedAttempts,
+          note: attemptNote,
+        }),
+      );
+    } catch {
+      setResult({ status: "error" });
+    } finally {
+      setBusy(false);
+      setOpen(false);
+      setNote("");
+      await refresh();
+    }
+  }
+
+  return (
+    <section className={`${panel} space-y-4 text-sm`}>
+      <h3 className="font-display text-xl font-bold">
+        {text("Failed delivery", "تعذّر التسليم")}
+      </h3>
+      {result && (
+        <ActionFeedback
+          result={result}
+          okStatus="delivery_failed"
+          okText={text(
+            "Failed attempt recorded. The customer was told we will contact them to arrange a new delivery.",
+            "تم تسجيل المحاولة الفاشلة. تم إبلاغ العميل بأننا سنتواصل معه لترتيب تسليم جديد.",
+          )}
+        />
+      )}
+      <p>
+        {text("Failed delivery attempts", "محاولات التسليم الفاشلة")}:{" "}
+        <strong>{order.delivery_attempts}</strong>
+        {order.last_delivery_attempt_at
+          ? ` · ${text("last", "آخرها")} ${new Date(order.last_delivery_attempt_at).toLocaleString()}`
+          : ""}
+      </p>
+      {noticeEmail &&
+        noticeEmail.status !== "sent" &&
+        noticeEmail.attempts < 8 && (
+          <button
+            className={button}
+            disabled={busy}
+            onClick={() => void submit(order.delivery_attempts - 1, "")}
+          >
+            {text(
+              "Retry failed delivery email",
+              "إعادة إرسال بريد تعذّر التسليم",
+            )}
+          </button>
+        )}
+      {!open ? (
+        <button className={button} onClick={() => setOpen(true)}>
+          {text("Record failed delivery attempt", "تسجيل محاولة تسليم فاشلة")}
+        </button>
+      ) : (
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label={text("Failed delivery", "تعذّر التسليم")}
+          className="space-y-3 border border-primary p-4"
+        >
+          <p className="font-semibold">
+            {order.delivery_attempts === 0
+              ? text(
+                  `Record that ${order.order_number} could not be delivered? The customer is emailed that we will contact them to arrange a new delivery. The order stays shipped.`,
+                  `تسجيل تعذّر تسليم الطلب ${order.order_number}؟ سيتلقى العميل بريداً بأننا سنتواصل معه لترتيب تسليم جديد. يبقى الطلب مشحوناً.`,
+                )
+              : text(
+                  `Record another failed attempt for ${order.order_number}? The customer was already emailed after the first one.`,
+                  `تسجيل محاولة فاشلة أخرى للطلب ${order.order_number}؟ تم إبلاغ العميل بعد المحاولة الأولى.`,
+                )}
+          </p>
+          <label className="block space-y-1">
+            <span>
+              {text(
+                "Staff note (optional, not shown to the customer)",
+                "ملاحظة للفريق (اختيارية، لا تظهر للعميل)",
+              )}
+            </span>
+            <textarea
+              className={input}
+              rows={2}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          <div className="flex gap-3">
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() => void submit(order.delivery_attempts, note)}
+            >
+              {busy
+                ? text("Saving…", "جارٍ الحفظ…")
+                : text("Record attempt", "تسجيل المحاولة")}
+            </button>
+            <button
+              className="underline"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              {text("Cancel", "إلغاء")}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CancelSection({ api, order }: { api: AdminApi; order: OrderDetail }) {
+  const text = useText();
+  const refresh = useOrderRefresh();
+  const shipped = order.status === "shipped";
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<CancelReason>(
+    order.delivery_attempts > 0 ? "delivery_failed" : "customer_request",
+  );
+  const [note, setNote] = useState("");
+  const [restock, setRestock] = useState<boolean | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ShipResult | null>(null);
+  const cancelEmail = order.emails.find((e) => e.kind === "cancelled");
+  const reasons: [CancelReason, string][] = [
+    ["customer_request", text("Customer request", "طلب العميل")],
+    ["delivery_failed", text("Delivery failed", "تعذّر التسليم")],
+    ["out_of_stock", text("Out of stock", "نفاد المخزون")],
+    ["other", text("Other (note required)", "أخرى (تلزم ملاحظة)")],
+  ];
+  const reasonText = (value: CancelReason | null) =>
+    reasons.find(([key]) => key === value)?.[1] ?? "";
+
+  async function submit(input: Parameters<AdminApi["cancel"]>[0]) {
+    setBusy(true);
+    try {
+      setResult(await api.cancel(input));
+    } catch {
+      setResult({ status: "error" });
+    } finally {
+      setBusy(false);
+      setOpen(false);
+      setConfirmed(false);
+      await refresh();
+    }
+  }
+
+  if (order.status === "cancelled")
+    return (
+      <section className={`${panel} space-y-3 text-sm`}>
+        <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+          <Ban size={20} />
+          {text("Cancelled", "تم الإلغاء")}
+        </h3>
+        {result && (
+          <ActionFeedback
+            result={result}
+            okStatus="cancelled"
+            okText={text(
+              "Order cancelled. The customer was notified.",
+              "تم إلغاء الطلب وإشعار العميل.",
+            )}
+          />
+        )}
+        <p>
+          {order.cancelled_at
+            ? new Date(order.cancelled_at).toLocaleString()
+            : ""}{" "}
+          · {reasonText(order.cancel_reason)}
+        </p>
+        <p>
+          {order.restocked
+            ? text("Stock was put back.", "تمت إعادة المخزون.")
+            : text(
+                "Stock was not put back (goods not returned).",
+                "لم تتم إعادة المخزون (لم تُرجع البضاعة).",
+              )}
+        </p>
+        {cancelEmail &&
+          cancelEmail.status !== "sent" &&
+          cancelEmail.attempts < 8 && (
+            <button
+              className={button}
+              disabled={busy}
+              onClick={() =>
+                void submit({
+                  orderId: order.id,
+                  reason: order.cancel_reason ?? "other",
+                  restock: order.restocked,
+                  note: "",
+                })
+              }
+            >
+              {text("Retry cancellation email", "إعادة إرسال بريد الإلغاء")}
+            </button>
+          )}
+      </section>
+    );
+
+  const valid =
+    confirmed &&
+    (!shipped || restock !== null) &&
+    (reason !== "other" || note.trim().length > 0);
+  return (
+    <section className={`${panel} space-y-4 text-sm`}>
+      <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+        <Ban size={20} />
+        {text("Cancel order", "إلغاء الطلب")}
+      </h3>
+      {result && (
+        <ActionFeedback
+          result={result}
+          okStatus="cancelled"
+          okText={text(
+            "Order cancelled. The customer was notified.",
+            "تم إلغاء الطلب وإشعار العميل.",
+          )}
+        />
+      )}
+      {!open ? (
+        <button
+          className="border border-destructive px-4 py-2 font-semibold text-destructive"
+          onClick={() => setOpen(true)}
+        >
+          {text("Cancel order…", "إلغاء الطلب…")}
+        </button>
+      ) : (
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label={text("Cancel order", "إلغاء الطلب")}
+          className="space-y-3 border border-destructive p-4"
+        >
+          <p className="font-semibold">
+            {shipped
+              ? text(
+                  `Cancel ${order.order_number}? It has already been shipped. The customer is emailed that the order is cancelled and that nothing was charged.`,
+                  `إلغاء الطلب ${order.order_number}؟ تم شحنه بالفعل. سيتلقى العميل بريداً بالإلغاء وبأنه لم يتم تحصيل أي مبلغ.`,
+                )
+              : text(
+                  `Cancel ${order.order_number}? Its reserved stock becomes available again and the customer is emailed.`,
+                  `إلغاء الطلب ${order.order_number}؟ سيعود المخزون المحجوز متاحاً وسيتلقى العميل بريداً.`,
+                )}
+          </p>
+          <label className="block space-y-1">
+            <span>{text("Reason", "السبب")}</span>
+            <select
+              className={input}
+              value={reason}
+              onChange={(e) => setReason(e.target.value as CancelReason)}
+            >
+              {reasons.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span>
+              {reason === "other"
+                ? text(
+                    "Staff note (required, not shown to the customer)",
+                    "ملاحظة للفريق (مطلوبة، لا تظهر للعميل)",
+                  )
+                : text(
+                    "Staff note (optional, not shown to the customer)",
+                    "ملاحظة للفريق (اختيارية، لا تظهر للعميل)",
+                  )}
+            </span>
+            <textarea
+              className={input}
+              rows={2}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          {shipped && (
+            <fieldset className="space-y-1">
+              <legend className="font-semibold">
+                {text(
+                  "Did the goods come back to the warehouse?",
+                  "هل عادت البضاعة إلى المستودع؟",
+                )}
+              </legend>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="restock"
+                  checked={restock === true}
+                  onChange={() => setRestock(true)}
+                />
+                {text(
+                  "Yes, put the items back in stock",
+                  "نعم، أعد المنتجات إلى المخزون",
+                )}
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="restock"
+                  checked={restock === false}
+                  onChange={() => setRestock(false)}
+                />
+                {text("No, they are lost or damaged", "لا، فُقدت أو تلفت")}
+              </label>
+            </fieldset>
+          )}
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+            {text(
+              "I confirm this order is cancelled. This cannot be undone.",
+              "أؤكد إلغاء هذا الطلب. لا يمكن التراجع عن ذلك.",
+            )}
+          </label>
+          <div className="flex gap-3">
+            <button
+              className="bg-destructive px-4 py-2 font-semibold text-destructive-foreground disabled:opacity-50"
+              disabled={!valid || busy}
+              onClick={() =>
+                void submit({
+                  orderId: order.id,
+                  reason,
+                  restock: shipped ? restock : null,
+                  note,
+                })
+              }
+            >
+              {busy
+                ? text("Saving…", "جارٍ الحفظ…")
+                : text("Confirm cancellation", "تأكيد الإلغاء")}
+            </button>
+            <button
+              className="underline"
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                setConfirmed(false);
+              }}
+            >
+              {text("Keep order", "الإبقاء على الطلب")}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

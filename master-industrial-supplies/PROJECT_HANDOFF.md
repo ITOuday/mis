@@ -520,12 +520,54 @@ Merge note: branch `claude/optimistic-pasteur-x12271` (admin catalog management)
 was merged with this work. `catalog_foundation` tests 50 and 51 now list the
 functions of both, and `AdminPage.tsx` combines the catalog and order areas.
 
+## P1d cancel order and failed delivery (2026-12-15)
+
+Admin actions on `/admin` → order. Both are enforced in the database (admin role, order state) and
+are safe to retry.
+
+- **Record failed delivery attempt** (shipped orders). Calls `record-failed-delivery` →
+  `public.record_failed_delivery(order_id, expected_attempts, note)`.
+  - Counts the attempt and stores an optional staff note.
+  - The order stays `shipped`, so it can be delivered later or cancelled.
+  - After the first failure the customer is emailed ("we couldn't deliver; our team will contact
+    you on <phone> to arrange a new delivery", with the amount due). Later attempts are logged
+    only.
+  - `expected_attempts` makes a retried click harmless.
+- **Cancel order** (placed or shipped, never delivered). Calls `cancel-order` →
+  `public.cancel_order(order_id, reason, confirmed, restock, note)`.
+  - Reasons: `customer_request`, `delivery_failed`, `out_of_stock`, or `other` (a note is
+    required).
+  - A placed order releases its stock reservation (a `release` movement).
+  - For a shipped order the admin must answer whether the goods came back. Yes puts them back on
+    hand (a `return` movement); no leaves stock reduced (lost or damaged).
+  - Unsent emails of the order are stopped, and the customer gets a cancellation email (en/ar)
+    with a customer-friendly reason and "no payment has been taken".
+  - Ship and deliver refuse cancelled orders (`order_cancelled`). A delivered order cannot be
+    cancelled.
+- **Staff notes** are stored in `public.order_events`, readable by admins only. Customers can read
+  their own order rows, so notes are not stored there. Customers see the status `Cancelled` and
+  the reason.
+
+Files:
+- Migration: `supabase/migrations/20261216120000_order_cancel_failed_delivery.sql`.
+- Tests: `supabase/tests/order_cancel.test.sql` (53 assertions).
+- Functions: `supabase/functions/cancel-order` and `supabase/functions/record-failed-delivery`.
+
+Hosted rollout (2026-12-15):
+- The migration was applied in one transaction after the history guard, and recorded.
+- All six order functions were (re)deployed. The new ones answer 401 without auth.
+- pgTAP on hosted, rolled back: 337/337 across all five suites. `order_delivery_survey` was
+  scoped to its own fixture order so it passes beside the hosted test survey.
+- The actions have not yet been clicked through on hosted: no open (placed or shipped) order
+  exists there.
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery
   only), delivery fees and taxes. Today the cash collected is recorded as the
   order total; a delivery fee would need its own column and admin input.
-- Refunds, cancellations and returns.
+- Refunds (not needed while payment is cash on delivery) and customer-initiated cancellation
+  (customers ask the team; an admin cancels).
 - Survey results report for admins (answers are stored in
   `public.order_surveys`; admins can read them via the API or SQL editor).
 - Supabase Realtime. Storefront display of product images (signed URLs).

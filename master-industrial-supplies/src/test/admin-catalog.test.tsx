@@ -275,6 +275,8 @@ function ordersApi(role: "admin" | "catalog_manager" | null): AdminApi {
     getOrder: vi.fn(async () => null),
     ship: vi.fn(async () => ({ status: "error" })),
     deliver: vi.fn(async () => ({ status: "error" })),
+    cancel: vi.fn(async () => ({ status: "error" })),
+    failDelivery: vi.fn(async () => ({ status: "error" })),
   };
 }
 

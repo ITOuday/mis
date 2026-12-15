@@ -1,6 +1,6 @@
-import { useContext, useState, type FormEvent } from "react";
+import { useContext, useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, LockKeyhole } from "lucide-react";
+import { Banknote, CheckCircle2, LockKeyhole } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AuthContext } from "@/features/auth/context";
 import {
@@ -117,8 +117,25 @@ export function CheckoutPage({
     address: "",
     notes: "",
   });
+  // The account may finish loading after this page mounts: fill in what it knows, once, without
+  // overwriting anything the customer already typed.
+  useEffect(() => {
+    if (!user) return;
+    setCustomer((current) => ({
+      ...current,
+      name: current.name || String(user.user_metadata?.["full_name"] ?? ""),
+      email: current.email || (user.email ?? ""),
+      company: current.company || String(user.user_metadata?.["company"] ?? ""),
+    }));
+  }, [user]);
   const [snapshot, setSnapshot] = useState<OrderDraft | null>(null);
+  const [snapshotSubtotal, setSnapshotSubtotal] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
+  // Cart edited (for example in another tab) after the review screen was opened.
+  const cartChanged =
+    step === "review" &&
+    !!snapshot &&
+    JSON.stringify(snapshot.items) !== JSON.stringify(cart);
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -133,6 +150,8 @@ export function CheckoutPage({
       customer: { ...customer },
       items: cart.map((l) => ({ ...l })),
     });
+    setSnapshotSubtotal(subtotal);
+    setConfirmed(false);
     setStep("review");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -142,8 +161,12 @@ export function CheckoutPage({
     setEmailStatus(await orderApi.requestConfirmationEmail(orderId));
   }
   async function submitOrder() {
-    if (!orderApi || !snapshot || placing) return;
-    const contact: OrderContact = { ...snapshot.customer, locale: lang };
+    if (!orderApi || !snapshot || placing || cartChanged || invalid) return;
+    const contact: OrderContact = {
+      ...snapshot.customer,
+      locale: lang,
+      payment_method: "cash_on_delivery",
+    };
     const items = lines.map((l) => ({
       variantId: l.product.variantId ?? "",
       quantity: l.quantity,
@@ -240,8 +263,8 @@ export function CheckoutPage({
       <p className="mb-6 border-s-4 border-primary bg-accent p-4 text-sm">
         {live
           ? text(
-              "No online payment is taken. After you place the order, our team contacts you to confirm delivery and final pricing.",
-              "لا يتم تحصيل أي دفعة عبر الإنترنت. بعد إرسال الطلب سيتواصل فريقنا معك لتأكيد التوصيل والسعر النهائي.",
+              "Pay on delivery: no online payment and no card details. You pay in cash when your order arrives.",
+              "الدفع عند الاستلام: لا دفع عبر الإنترنت ولا بيانات بطاقات. تدفع نقداً عند وصول طلبك.",
             )
           : text(
               "Demo checkout — do not enter sensitive information. Nothing is sent to a server and no payment is taken.",
@@ -258,14 +281,22 @@ export function CheckoutPage({
             {text("Order number", "رقم الطلب")}:{" "}
             <strong data-testid="order-number">{placed.order_number}</strong>
           </p>
-          <p className="mt-2">
-            {text("Products subtotal", "إجمالي المنتجات")}:{" "}
-            <Money value={placed.total_lyd} />
+          <p className="mt-2" data-testid="amount-due">
+            {text("Amount to pay on delivery", "المبلغ المستحق عند الاستلام")}
+            : <Money value={placed.total_lyd} />
           </p>
+          {Math.abs(placed.total_lyd - snapshotSubtotal) >= 0.0005 && (
+            <p role="note" className="mt-2 text-sm text-destructive">
+              {text(
+                "Prices were updated when your order was placed. The amount above is the confirmed amount.",
+                "تم تحديث الأسعار عند إرسال الطلب. المبلغ أعلاه هو المبلغ المؤكد.",
+              )}
+            </p>
+          )}
           <p className="my-5 text-muted-foreground">
             {text(
-              "No payment has been taken. Our team will contact you to confirm availability, delivery and final pricing.",
-              "لم يتم تحصيل أي دفعة. سيتواصل فريقنا معك لتأكيد التوفر والتوصيل والسعر النهائي.",
+              "Payment: cash on delivery. Nothing has been charged. Our team will contact you to confirm availability and arrange delivery.",
+              "الدفع: نقداً عند الاستلام. لم يتم تحصيل أي مبلغ. سيتواصل فريقنا معك لتأكيد التوفر وترتيب التوصيل.",
             )}
           </p>
           <p role="status" className="mb-5 text-sm">
@@ -461,6 +492,14 @@ export function CheckoutPage({
                     </label>
                   ))}
                 </div>
+                {live && user?.email && (
+                  <p className="text-xs text-muted-foreground">
+                    {text(
+                      `Order emails (confirmation, shipping, delivery and the satisfaction survey) are sent to your account email: ${user.email}.`,
+                      `تُرسل رسائل الطلب (التأكيد والشحن والتسليم واستبيان الرضا) إلى بريد حسابك: ${user.email}.`,
+                    )}
+                  </p>
+                )}
                 <label className="block space-y-2 text-sm">
                   <span>{text("Delivery city", "مدينة التوصيل")} *</span>
                   <select
@@ -515,23 +554,39 @@ export function CheckoutPage({
                     }
                   />
                 </label>
-                <div className="border bg-muted p-4 text-sm">
-                  <p className="flex items-center gap-2 font-semibold">
-                    <LockKeyhole size={16} />
-                    {text("Payment is not enabled", "الدفع غير مفعّل")}
-                  </p>
-                  <p className="mt-2 text-muted-foreground">
-                    {live
-                      ? text(
-                          "No card information is requested. Payment and delivery are arranged with our team after you order.",
-                          "لا نطلب بيانات بطاقات. يتم ترتيب الدفع والتوصيل مع فريقنا بعد الطلب.",
-                        )
-                      : text(
-                          "Payment and delivery options will be provided by the future backend. No card information is requested.",
-                          "ستُقدَّم خيارات الدفع والتوصيل من النظام لاحقاً. لا نطلب بيانات بطاقات.",
+                <fieldset className="space-y-3 border p-4 text-sm">
+                  <legend className="px-1 font-semibold">
+                    {text("Payment method", "طريقة الدفع")}
+                  </legend>
+                  <label className="flex items-start gap-3 border border-primary bg-accent p-3">
+                    <input
+                      className="mt-1"
+                      type="radio"
+                      name="payment_method"
+                      value="cash_on_delivery"
+                      checked
+                      readOnly
+                    />
+                    <span>
+                      <span className="flex items-center gap-2 font-semibold">
+                        <Banknote size={16} />
+                        {text("Cash on delivery", "الدفع نقداً عند الاستلام")}
+                      </span>
+                      <span className="mt-1 block text-muted-foreground">
+                        {text(
+                          "Pay in cash when your order is delivered. No card details are requested.",
+                          "ادفع نقداً عند تسليم طلبك. لا نطلب بيانات بطاقات.",
                         )}
+                      </span>
+                    </span>
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    {text(
+                      "Cash on delivery is currently the only payment method.",
+                      "الدفع عند الاستلام هو طريقة الدفع الوحيدة حالياً.",
+                    )}
                   </p>
-                </div>
+                </fieldset>
                 <button className={button}>
                   {live
                     ? text("Review order", "مراجعة الطلب")
@@ -586,6 +641,42 @@ export function CheckoutPage({
                     </li>
                   ))}
                 </ul>
+                <dl className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <dt>{text("Payment method", "طريقة الدفع")}</dt>
+                    <dd>{text("Cash on delivery", "نقداً عند الاستلام")}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4 font-semibold">
+                    <dt>
+                      {text(
+                        "Amount to pay on delivery",
+                        "المبلغ المستحق عند الاستلام",
+                      )}
+                    </dt>
+                    <dd>
+                      <Money value={subtotal} />
+                    </dd>
+                  </div>
+                </dl>
+                {cartChanged && (
+                  <div
+                    role="alert"
+                    className="border border-destructive p-4 text-sm text-destructive"
+                  >
+                    <p>
+                      {text(
+                        "Your cart changed after you opened this review. Please review your order again.",
+                        "تغيّرت سلتك بعد فتح صفحة المراجعة. يرجى مراجعة طلبك مرة أخرى.",
+                      )}
+                    </p>
+                    <button
+                      className="mt-2 underline"
+                      onClick={() => setStep("details")}
+                    >
+                      {text("Review again", "المراجعة مرة أخرى")}
+                    </button>
+                  </div>
+                )}
                 <label className="flex items-start gap-3 text-sm">
                   <input
                     className="mt-1"
@@ -595,8 +686,8 @@ export function CheckoutPage({
                   />
                   {live
                     ? text(
-                        "I confirm this order. No payment is taken online; the team will contact me about delivery.",
-                        "أؤكد هذا الطلب. لا يتم الدفع عبر الإنترنت؛ سيتواصل الفريق معي بشأن التوصيل.",
+                        "I confirm this order and will pay in cash on delivery.",
+                        "أؤكد هذا الطلب وسأدفع نقداً عند الاستلام.",
                       )
                     : text(
                         "I understand this is a demo and no actual order will be placed.",
@@ -622,7 +713,7 @@ export function CheckoutPage({
                 )}
                 {live ? (
                   <button
-                    disabled={!confirmed || placing}
+                    disabled={!confirmed || placing || cartChanged}
                     onClick={() => void submitOrder()}
                     className={button}
                   >

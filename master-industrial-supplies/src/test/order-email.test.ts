@@ -13,7 +13,10 @@ import {
 } from "../../supabase/functions/_shared/order-email.ts";
 import {
   handleConfirmation,
+  handleDeliver,
+  handleDispatch,
   handleShip,
+  secretsMatch,
   type DbClient,
   type HandlerEnv,
 } from "../../supabase/functions/_shared/handler.ts";
@@ -323,12 +326,16 @@ type Calls = { rpc: Array<[string | null, string, Record<string, unknown>]> };
 function fakeEnv(options: {
   ownedOrder?: boolean;
   shipError?: string;
+  deliverError?: string;
+  dueJobs?: Array<{ order_id: string; kind: OrderEmailKind }>;
+  vars?: Record<string, string>;
   outbox: ReturnType<typeof fakeOutbox>;
   sender: EmailSender | null;
   from?: string;
 }): { env: HandlerEnv; calls: Calls } {
   const calls: Calls = { rpc: [] };
   let shipped = false;
+  let delivered = false;
   const client = (authorization: string | null): DbClient => ({
     rpc: async (fn, args) => {
       calls.rpc.push([authorization, fn, args]);
@@ -345,6 +352,23 @@ function fakeEnv(options: {
           },
           error: null,
         };
+      }
+      if (fn === "mark_order_delivered") {
+        if (options.deliverError)
+          return { data: null, error: { message: options.deliverError } };
+        const changed = !delivered;
+        delivered = true;
+        return {
+          data: {
+            status: "delivered",
+            changed,
+            delivered_at: "2026-12-18T12:00:00Z",
+          },
+          error: null,
+        };
+      }
+      if (fn === "claim_due_order_emails") {
+        return { data: options.dueJobs ?? [], error: null };
       }
       if (fn === "claim_order_email") {
         return {
@@ -381,6 +405,7 @@ function fakeEnv(options: {
   });
   const vars: Record<string, string | undefined> = {
     ORDER_EMAIL_FROM: options.from ?? "MIS <orders@example.test>",
+    ...options.vars,
   };
   return {
     env: { get: (name) => vars[name], client, sender: options.sender },
@@ -554,5 +579,219 @@ describe("ship-order handler", () => {
       changed: true,
       email: "not_configured",
     });
+  });
+});
+
+// ------------------------------------------------------------------ delivery, payment and survey
+
+const TOKEN = "ab".repeat(32);
+
+describe("pay on delivery, delivered and survey emails", () => {
+  it("tells the customer the amount due in cash before delivery", () => {
+    const confirmation = renderOrderEmail(payload());
+    expect(confirmation.text).toContain("cash on delivery");
+    expect(confirmation.text).toContain("12.500 LYD");
+    const shipped = renderOrderEmail(
+      payload({ kind: "shipped", locale: "ar" }),
+    );
+    expect(shipped.text).toContain("نقداً عند الاستلام");
+  });
+
+  it("acknowledges the cash collected in the delivered receipt", () => {
+    const email = renderOrderEmail(
+      payload({
+        kind: "delivered",
+        delivered_at: "2026-12-18T12:00:00Z",
+        payment_status: "paid",
+        amount_collected_lyd: "12.500",
+      }),
+    );
+    expect(email.subject).toContain("delivered");
+    expect(email.text).toContain("Payment received: 12.500 LYD");
+    expect(email.text).toContain("2026-12-18 12:00 UTC");
+    expect(email.text).not.toContain("to be confirmed");
+  });
+
+  it("links the survey with its token, in the customer's language", () => {
+    const email = renderOrderEmail(
+      payload({ kind: "survey", locale: "ar", survey_token: TOKEN }),
+      { siteUrl: "https://shop.example/" },
+    );
+    expect(email.html).toContain('dir="rtl"');
+    expect(email.html).toContain(
+      `href="https://shop.example/survey?token=${TOKEN}"`,
+    );
+    expect(email.text).toContain("قيّم طلبك");
+    expect(email.text).not.toContain("TEST-ONLY-0001");
+  });
+
+  it("uses the default site and refuses unsafe survey links", () => {
+    expect(
+      renderOrderEmail(payload({ kind: "survey", survey_token: TOKEN })).text,
+    ).toContain(`https://masteris.ly/survey?token=${TOKEN}`);
+    expect(() =>
+      renderOrderEmail(payload({ kind: "survey", survey_token: "short" })),
+    ).toThrow();
+    expect(() =>
+      renderOrderEmail(payload({ kind: "survey", survey_token: TOKEN }), {
+        siteUrl: "javascript:alert(1)",
+      }),
+    ).toThrow();
+  });
+
+  it("does not send a survey before it is due", async () => {
+    const sender = vi.fn<EmailSender>();
+    const result = await sendOrderEmail(ORDER, "survey", {
+      claim: async () => ({ state: "not_due" }),
+      complete: vi.fn(),
+      sender,
+      from: "MIS <orders@example.test>",
+    });
+    expect(result.status).toBe("not_due");
+    expect(sender).not.toHaveBeenCalled();
+  });
+});
+
+describe("deliver-order handler", () => {
+  it("passes the caller's token and both confirmations, then sends the receipt once", async () => {
+    const outbox = fakeOutbox("delivered");
+    const sender = vi.fn<EmailSender>(async () => ({ ok: true, id: "re_1" }));
+    const { env, calls } = fakeEnv({ outbox, sender });
+    const first = await handleDeliver(
+      post(
+        { order_id: ORDER, delivered: true, payment_collected: true },
+        "Bearer admin-access-token",
+      ),
+      env,
+    );
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({
+      status: "delivered",
+      changed: true,
+      email: "sent",
+    });
+    expect(calls.rpc[0]).toEqual([
+      "Bearer admin-access-token",
+      "mark_order_delivered",
+      { p_order_id: ORDER, p_delivered: true, p_payment_collected: true },
+    ]);
+    expect(sender.mock.calls[0]?.[0].idempotencyKey).toBe(
+      `order-delivered/${ORDER}`,
+    );
+    const retry = await handleDeliver(
+      post({ order_id: ORDER, delivered: true, payment_collected: true }),
+      env,
+    );
+    expect(await retry.json()).toMatchObject({
+      changed: false,
+      email: "already_sent",
+    });
+    expect(sender).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends false unless each box was explicitly confirmed", async () => {
+    const { env, calls } = fakeEnv({
+      outbox: fakeOutbox("delivered"),
+      sender: vi.fn(),
+      deliverError: "payment_not_confirmed",
+    });
+    const response = await handleDeliver(
+      post({ order_id: ORDER, delivered: true, payment_collected: "yes" }),
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(calls.rpc[0]?.[2]).toMatchObject({ p_payment_collected: false });
+  });
+
+  it("maps authorization and state errors", async () => {
+    for (const [code, status] of [
+      ["not_authorized", 403],
+      ["order_not_shipped", 409],
+      ["order_not_found", 404],
+      ["something else", 400],
+    ] as const) {
+      const { env } = fakeEnv({
+        outbox: fakeOutbox("delivered"),
+        sender: vi.fn(),
+        deliverError: code,
+      });
+      const response = await handleDeliver(
+        post({ order_id: ORDER, delivered: true, payment_collected: true }),
+        env,
+      );
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("dispatch-order-emails handler", () => {
+  const SECRET = "s".repeat(40);
+  const dispatch = (secret: string | null, body: unknown = {}) =>
+    new Request("https://fn.example/dispatch", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(secret ? { "x-dispatch-secret": secret } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+
+  it("is closed without a configured secret and rejects a wrong one", async () => {
+    const outbox = fakeOutbox("survey", { survey_token: TOKEN });
+    const sender = vi.fn<EmailSender>();
+    const closed = fakeEnv({ outbox, sender });
+    expect((await handleDispatch(dispatch(SECRET), closed.env)).status).toBe(
+      503,
+    );
+    const open = fakeEnv({ outbox, sender, vars: { DISPATCH_SECRET: SECRET } });
+    expect((await handleDispatch(dispatch(null), open.env)).status).toBe(401);
+    expect(
+      (await handleDispatch(dispatch(SECRET + "x"), open.env)).status,
+    ).toBe(401);
+    expect(open.calls.rpc).toHaveLength(0);
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it("sends every due job with the service client and the survey link", async () => {
+    const outbox = fakeOutbox("survey", { survey_token: TOKEN });
+    const sender = vi.fn<EmailSender>(async () => ({ ok: true, id: "re_2" }));
+    const { env, calls } = fakeEnv({
+      outbox,
+      sender,
+      vars: {
+        DISPATCH_SECRET: SECRET,
+        PUBLIC_SITE_URL: "https://shop.example",
+      },
+      dueJobs: [
+        { order_id: ORDER, kind: "survey" },
+        { order_id: ORDER, kind: "survey" },
+      ],
+    });
+    const response = await handleDispatch(
+      dispatch(SECRET, { limit: 500 }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: "ok",
+      due: 2,
+      results: { sent: 1, already_sent: 1 },
+    });
+    expect(calls.rpc[0]).toEqual([
+      null,
+      "claim_due_order_emails",
+      { p_limit: 100 },
+    ]);
+    expect(sender).toHaveBeenCalledTimes(1);
+    expect(sender.mock.calls[0]?.[0].text).toContain(
+      `https://shop.example/survey?token=${TOKEN}`,
+    );
+  });
+
+  it("compares secrets exactly", () => {
+    expect(secretsMatch("abc", "abc")).toBe(true);
+    expect(secretsMatch("abd", "abc")).toBe(false);
+    expect(secretsMatch("ab", "abc")).toBe(false);
+    expect(secretsMatch("", "")).toBe(false);
   });
 });

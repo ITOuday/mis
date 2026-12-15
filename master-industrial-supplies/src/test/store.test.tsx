@@ -145,7 +145,7 @@ describe("Saved cart", () => {
         ?.checkValidity(),
     ).toBe(false);
     expect(container.querySelector('input[type="email"]')).not.toBeNull();
-    expect(container.textContent).toContain("Payment is not enabled");
+    expect(container.textContent).toContain("Cash on delivery");
   });
   it("completes the demo checkout without placing an order or clearing the cart", async () => {
     localStorage.setItem(

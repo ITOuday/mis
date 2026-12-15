@@ -78,6 +78,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [cart, lang, ready]);
+  // Keep tabs in step: a cart changed in another tab replaces this one (the storage event only
+  // fires in the other tabs, and only when the stored value actually changed, so it cannot loop).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "mis-cart") setCart(parseCart(event.newValue));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3000);

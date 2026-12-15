@@ -311,11 +311,105 @@ Setup still needed by the owner:
    Never put a user ID in the repository. To revoke an admin:
    `update public.staff_members set is_active = false, revoked_at = now() where user_id = ...`.
 
+## P1c pay on delivery, delivery, and satisfaction survey (2026-12-15)
+
+Order lifecycle, end to end:
+
+1. **Customer places the order** (`/checkout`). Cash on delivery is the only
+   payment method. It is shown as a fixed choice, sent as
+   `payment_method: "cash_on_delivery"`, and validated by `place_order`; any
+   other value is rejected. The review and confirmation screens show the amount
+   to pay on delivery, which is the server-confirmed total. A notice appears if
+   it differs from the cart. Placing is blocked if the cart changed (for example
+   in another tab) after the review screen opened.
+   → **Order confirmation email**, which states the amount due in cash.
+2. **Admin marks it shipped** (`/admin`, `ship-order`).
+   → **Shipping notice**, which repeats the amount due.
+3. **Admin marks it delivered and paid** (`/admin`, "Mark as delivered &
+   payment collected"). Two confirmations are required: the order was handed
+   over, and the full amount was collected in cash. The `deliver-order` Edge
+   Function calls `public.mark_order_delivered(order_id, true, true)`, which:
+   - re-checks the admin role in the database;
+   - requires the order to be shipped;
+   - sets `status = delivered`, `payment_status = paid`, `paid_at`, and
+     `amount_collected_lyd = total_lyd`;
+   - creates the survey token;
+   - queues two emails.
+
+   A retry is safe: it changes nothing twice.
+   → **Delivery receipt email**, sent immediately ("payment received").
+4. **Satisfaction survey email** ("enquête"), sent `survey_delay` after delivery
+   (2 days, in `app_private.order_settings`). It links to
+   `${PUBLIC_SITE_URL}/survey?token=<64 hex>`. The `/survey` page needs no
+   sign-in. It shows only the order number, takes a 1–5 rating and an optional
+   comment (≤ 2000 characters), and accepts one answer per order. Customers can
+   read their own survey row, and admins all of them. The token is readable only
+   by `service_role` (the email sender), never through the customer API.
+
+Scheduled sending:
+- pg_cron job `mis-dispatch-order-emails` runs every 10 minutes and calls
+  `app_private.dispatch_order_emails()`.
+- That function uses pg_net to POST to the `dispatch-order-emails` Edge
+  Function. The function is deployed with `verify_jwt = false` and authorized
+  by the `x-dispatch-secret` header, compared in constant time.
+- The function sends every due job from `claim_due_order_emails()`: surveys
+  whose delay has passed, and retries of failed emails (fewer than 8 attempts).
+- A job is never claimable before its `send_after` (the claim answers
+  `not_due`).
+
+Secrets and configuration (values never in the repository or chat):
+- Edge Function secret `DISPATCH_SECRET`. The same value is in Vault as
+  `mis_dispatch_secret`.
+- Vault `mis_functions_url` is
+  `https://qjheeyqrabmqpbhtovft.supabase.co/functions/v1`.
+- **`PUBLIC_SITE_URL` (Edge Function secret) is not set yet.** Survey links
+  default to `https://masteris.ly`. Set it to the real public site URL before
+  the first survey is due.
+
+Files:
+- Migrations: `supabase/migrations/20261216090000_order_delivery_payment_survey.sql`
+  and `supabase/migrations/20261216090100_order_email_dispatch_schedule.sql`.
+- Tests: `supabase/tests/order_delivery_survey.test.sql` (45 assertions).
+- Functions: `supabase/functions/deliver-order` and
+  `supabase/functions/dispatch-order-emails`.
+- Pages: `src/features/survey/SurveyPage.tsx` and `src/routes/survey.tsx`.
+
+Hosted rollout (2026-12-15, after the Supabase maintenance window):
+- Both migrations were applied in one transaction, after checking that the
+  history matched exactly. They were recorded in
+  `supabase_migrations.schema_migrations`.
+- The pg_net and pg_cron extensions were enabled.
+- Deployed `send-order-confirmation` v5, `ship-order` v5, `deliver-order` v1
+  and `dispatch-order-emails` v1.
+- Smoke tests:
+  - the dispatcher answers 401 without the secret or with a wrong one;
+  - the scheduled database call reached it and got 200 (`due: 0`);
+  - anon `get_order_survey` with an unknown token answers `not_found`;
+  - anon cannot read `order_surveys`.
+- pgTAP on hosted (rolled back):
+  - `order_delivery_survey` 45/45;
+  - the fixture-scoped `orders_checkout` 93/93 and `admin_catalog` 93/93 from
+    branch `claude/optimistic-pasteur-x12271`.
+- Hosted data unchanged. MIS-000003 is still `placed` and unpaid, and was not
+  advanced.
+
+Merge note:
+- Branch `claude/optimistic-pasteur-x12271` (admin catalog management,
+  migration `20261215230000`, already applied to hosted) is not merged yet.
+- When both branches are merged, `catalog_foundation` tests 50 and 51 need
+  combined allowlists. For 51, add `public.adjust_stock` to this branch's list.
+  For 50, keep the two survey functions.
+- `AdminPage.tsx` and `orders/service.ts` will need a manual merge.
+
 ## Not implemented yet
 
-- Payment processing (intentionally not connected), delivery fees and taxes.
+- Online payment processing (intentionally not connected; cash on delivery
+  only), delivery fees and taxes. Today the cash collected is recorded as the
+  order total; a delivery fee would need its own column and admin input.
 - Admin catalog management UI, refunds, cancellations, and inventory
-  adjustments (only the shipped action exists).
+  adjustments (only the shipped and delivered actions exist).
+- Survey results report for admins (answers are stored in
+  `public.order_surveys`; admins can read them via the API or SQL editor).
 - Supabase Storage and Realtime.
 - Production hosting environment variables/deployment verification. The local
   `.env.local` does not configure a deployed frontend; verify the hosting

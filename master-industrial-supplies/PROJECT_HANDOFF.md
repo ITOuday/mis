@@ -272,13 +272,26 @@ Hosted test data (2026-12-15):
   inbox). It signed up through the real Auth API; its email was then marked
   verified in SQL because that inbox cannot be opened.
 - One test order, `MIS-000003`, status `placed`. It is not paid and must not be
-  shipped. Its confirmation email is `pending` until the Resend secrets exist.
+  shipped. Its confirmation email was delivered once to the
+  test inbox on 2026-12-15; a retry returned `already_sent`.
   Numbers 1 and 2 were used up by rolled-back test runs, because sequences do
   not roll back.
 - The live suite `e2e/checkout.live.test.ts` passed 8/8 against hosted. It
   covered browsing, sign-in, the order, idempotent retry, oversell refusal,
   snapshots, RLS, customers being denied the admin action, and email
   not_configured with no attempts used.
+
+Resend (testing setup, 2026-12-15):
+
+- The Edge Function secrets are set:
+  - `RESEND_API_KEY`: a send-only key named
+    "mis-order-emails-testing (Supabase Edge Functions)";
+  - `ORDER_EMAIL_FROM`: `Master Industrial Supplies <onboarding@resend.dev>`.
+- `onboarding@resend.dev` is Resend's sandbox sender. It delivers only to the
+  Resend account owner and Resend test addresses (`delivered@resend.dev`),
+  not to real customers.
+- Before launch, verify a real domain in Resend and change `ORDER_EMAIL_FROM`
+  to an address on it.
 
 Setup still needed by the owner:
 

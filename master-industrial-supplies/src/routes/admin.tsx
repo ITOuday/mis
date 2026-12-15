@@ -5,10 +5,7 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { title: "Administration | MIS" },
-      {
-        name: "description",
-        content: "Master Industrial Supplies administration dashboard.",
-      },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: AdminPage,

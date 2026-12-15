@@ -72,13 +72,19 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
 - Fixed the Arabic navigation flash by initializing the locale from
   `localStorage` and synchronizing the document language/direction before paint.
 
-### Public admin frontend
+### Admin order area (replaces the former public demo dashboard)
 
-- Added `/admin`, a responsive English/Arabic dashboard shell with sample
-  metrics, orders, inventory, and navigation.
-- It is intentionally public and visual-only. It has no admin authentication,
-  database access, or working management actions. Do not treat it as a secure
-  admin surface until authorization and backend controls are implemented.
+- `/admin` now shows orders only to an active `admin` in `public.staff_members`.
+  The page asks for sign-in and shows "Access denied" to everyone else, but the
+  real enforcement is server-side: row level security returns other customers'
+  orders only to admins, and `public.mark_order_shipped()` re-checks the role.
+- Admins can list orders, open one (items, contact and delivery details), and
+  run one action: "Mark as shipped & notify customer". It requires a dispatch
+  confirmation, accepts optional carrier, tracking number and https tracking
+  link, and sends a localized (English/Arabic) shipped email once. If the email
+  fails, the page says so and offers a retry that never repeats the status
+  change, stock movement or email.
+- No other admin actions (refunds, deletes, cancellations, catalog editing).
 
 ### User accounts
 
@@ -158,17 +164,432 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   branch. Follow `AGENTS.md` for the approved database/schema workflow; do not
   make schema changes outside that process.
 
+## P1 catalog foundation (applied to hosted Supabase on 2026-12-15)
+
+- Branch: `claude/fervent-shannon-s72phu`, based on `sync/current-workspace`.
+- The owner manages the Supabase project directly and explicitly authorised CLI
+  migrations for this phase despite the database rule in `AGENTS.md`. `AGENTS.md`
+  itself was left unchanged; reconcile it before further schema phases.
+- Files:
+  - `supabase/migrations/20261215120000_catalog_foundation.sql`: categories
+    (exactly two levels), brands, products, variants (unique uppercase SKU,
+    `price_lyd numeric(12,3)`), product media metadata, `staff_members` with
+    roles `admin` and `catalog_manager`, column-level grants, and RLS.
+  - `supabase/migrations/20261215120100_catalog_categories_seed.sql`: the 8
+    departments and 32 subcategories from `translations.ts`. Whole-set conflict
+    detection: inserts only into an empty table, an exact match is a no-op, and
+    any difference raises with nothing applied. **Slugs are proposed and still
+    pending owner review.**
+  - `supabase/tests/catalog_foundation.test.sql`: 53 pgTAP assertions.
+  - `supabase/rollback/20261215120000_catalog_foundation.rollback.sql`: manual
+    rollback, deliberately outside `migrations/`. It refuses to run if catalog
+    or staff tables hold data.
+  - `src/test/category-seed.test.ts`: checks the seed rows against
+    `translations.ts`.
+- Security design: public visibility is stored on each row (`is_public`) and kept
+  consistent by `ON UPDATE CASCADE` composite foreign keys, so no policy queries
+  its own table and no `SECURITY DEFINER` function is used. `has_staff_role` is
+  `SECURITY INVOKER` and can only see the caller's own staff row. `anon` can
+  execute no app functions. Default privileges for new `public` tables are
+  revoked from `anon` and `authenticated`.
+- No products, brands, variants, media, storage buckets or staff rows are created.
+- Verified first on a throwaway local PostgreSQL 17.12 with Supabase role and
+  `auth.uid()` stand-ins: migrations apply, pgTAP 53/53 passes, seed conflict
+  scenarios raise, and apply, rollback and reapply succeed.
+- Applied to the hosted project on 2026-12-15, at the owner's request, through
+  the Supabase Management API (`/v1/projects/{ref}/database/query`, running as
+  `postgres`) from a cloud session:
+  - Pre-checks (read-only): `public` was empty, and the migration history held
+    only the two temporary `todos` versions (`20261215010537`, `20261215010938`).
+  - A dry run in a transaction ending in `ROLLBACK` was confirmed to leave no
+    trace. Then both files were applied in one committed transaction, and
+    `supabase_migrations.schema_migrations` received versions `20261215120000`
+    and `20261215120100`, matching the repo filenames, so `supabase migration
+    list` and future `db push` stay in sync.
+  - Hosted verification: 6 tables owned by `postgres` with RLS on, 21 policies,
+    40 categories (8 + 32, all public), every other table empty, no
+    `SECURITY DEFINER` functions, no app functions executable by `anon`, `anon`
+    has SELECT only on the five catalog tables, and nobody has TRUNCATE.
+  - The 53 pgTAP tests were also run against hosted in a batch that always rolls
+    back: 53/53 passed, and row counts and installed extensions were unchanged
+    afterwards (pgTAP was not left installed).
+  - No schema backup was taken because `public` was empty before the change.
+    The rollback script remains valid while the catalog and staff tables hold
+    no data.
+- The category slugs went live as proposed. Changing them now needs a new
+  migration.
+- A Supabase personal access token is saved as a network secret on the
+  owner's personal cloud environment "mis" (for `api.supabase.com`). Remove or
+  rotate it there when it is no longer needed.
+
+## P1b orders, inventory, email and admin shipping (2026-12-15)
+
+Files:
+
+- Migration `supabase/migrations/20261215200000_orders_inventory_email.sql`
+  (applied to hosted on 2026-12-15 and recorded in the migration history).
+  It adds:
+  - `inventory_levels` (exact stock, staff-only) and the public
+    `product_variants.stock_status` band;
+  - `orders`, `order_items` (SKU/name/price snapshots), the append-only
+    `stock_movements` ledger, and the `order_emails` outbox (one row per order
+    and kind: `confirmation`, `shipped`);
+  - `public.place_order(items, contact, idempotency_key)`: signed-in,
+    email-verified customers only. It recalculates prices, checks minimums,
+    reserves stock atomically (no overselling), is idempotent per key, and
+    queues the confirmation to the account email;
+  - `public.mark_order_shipped(...)`: admin only, idempotent; it moves stock
+    from reserved to shipped and queues the shipped email;
+  - `claim_order_email` / `complete_order_email`: `service_role` only.
+- Tests: `supabase/tests/orders_checkout.test.sql` (93 pgTAP tests) and the
+  updated `catalog_foundation.test.sql` (53). Both pass locally and against
+  hosted in rolled-back runs.
+- Edge Functions (deployed to hosted, `verify_jwt` on):
+  - `send-order-confirmation` sends the confirmation for an order the caller
+    can read;
+  - `ship-order` is the admin "mark as shipped & notify" action.
+  - Both share `supabase/functions/_shared/` (runtime-neutral logic that Vitest
+    also tests).
+- Frontend:
+  - `src/features/store/supabaseCatalog.ts` loads the live catalog when
+    Supabase is configured. Fixtures are used only in local development, and
+    production shows an empty catalog rather than sample data.
+  - `CheckoutPage` places real orders. It needs a signed-in, verified account,
+    reuses one idempotency key per attempt, clears the cart only after commit,
+    and offers email status and retry.
+  - The account page lists "My orders" and supports `?redirect=/checkout`.
+  - Services live in `src/features/orders/`.
+- Live end-to-end test: `e2e/checkout.live.test.ts`. Run it explicitly with
+  `npx vitest run --config e2e/vitest.config.ts` and the `E2E_*` variables. It
+  is not part of `npm test`.
+
+Hosted test data (2026-12-15):
+
+- One test product, now archived and hidden: slug `test-only-do-not-purchase`,
+  "TEST ONLY — DO NOT PURCHASE", SKU `TEST-ONLY-0001`, placeholder price
+  1.000 LYD, 1 unit (reserved by the test order).
+- One test account, `delivered+mis-checkout-test@resend.dev` (Resend's test
+  inbox). It signed up through the real Auth API; its email was then marked
+  verified in SQL because that inbox cannot be opened.
+- One test order, `MIS-000003`, status `placed`. It is not paid and must not be
+  shipped. Its confirmation email was delivered once to the
+  test inbox on 2026-12-15; a retry returned `already_sent`.
+  Numbers 1 and 2 were used up by rolled-back test runs, because sequences do
+  not roll back.
+- The live suite `e2e/checkout.live.test.ts` passed 8/8 against hosted. It
+  covered browsing, sign-in, the order, idempotent retry, oversell refusal,
+  snapshots, RLS, customers being denied the admin action, and email
+  not_configured with no attempts used.
+
+Resend (testing setup, 2026-12-15):
+
+- The Edge Function secrets are set:
+  - `RESEND_API_KEY`: a send-only key named
+    "mis-order-emails-testing (Supabase Edge Functions)";
+  - `ORDER_EMAIL_FROM`: `Master Industrial Supplies <onboarding@resend.dev>`.
+- `onboarding@resend.dev` is Resend's sandbox sender. It delivers only to the
+  Resend account owner and Resend test addresses (`delivered@resend.dev`),
+  not to real customers.
+- Before launch, verify a real domain in Resend and change `ORDER_EMAIL_FROM`
+  to an address on it.
+
+Setup still needed by the owner:
+
+1. Resend for order emails. Add these in Supabase Dashboard → Edge Functions →
+   Secrets:
+   - `RESEND_API_KEY`
+   - `ORDER_EMAIL_FROM`, a sender on a domain verified in Resend, e.g.
+     `Master Industrial Supplies <orders@masteris.ly>`
+   - optionally `ORDER_EMAIL_REPLY_TO`
+
+   Until then the functions answer `not_configured`, send nothing, and keep
+   the email job pending so it can be sent later. Auth SMTP currently uses
+   Resend's sandbox `resend.dev` sender, which can deliver only to the Resend
+   account owner and test addresses.
+2. First admin (one-time, SQL editor, as the project owner):
+   `insert into public.staff_members (user_id, role, granted_by) select id, 'admin', id from auth.users where email = '<owner email>' and email_confirmed_at is not null;`.
+   Never put a user ID in the repository. To revoke an admin:
+   `update public.staff_members set is_active = false, revoked_at = now() where user_id = ...`.
+
+## P2 staff catalog management (applied to hosted on 2026-12-15)
+
+Branch: `claude/youthful-hamilton-5bzk0r`, based on `main` at dd47b83.
+
+Files:
+
+- Migration `supabase/migrations/20261215230000_admin_catalog_management.sql` (forward-only;
+  the applied migrations are unchanged). It adds:
+  - `public.adjust_stock(variant, on_hand, low_stock_threshold, reason, expected_on_hand)`:
+    active `admin`/`catalog_manager` only, `SECURITY DEFINER`. A reason (3–500 chars) is
+    required; values must be whole numbers 0–1,000,000; on-hand can never go below reserved;
+    a stale `expected_on_hand` is refused (`stock_changed`). Every real change writes an
+    `adjustment` row (with the reason and the editor) to `stock_movements`; a no-op writes
+    nothing. The ledger gained `threshold_before`/`threshold_after`, so threshold-only changes
+    are logged too. Nobody has direct write grants on `inventory_levels` or `stock_movements`;
+    the public stock band is still set only by the existing trigger.
+  - Status lifecycle trigger: draft→active (publish; needs an active default variant, sets
+    `published_at`), active→draft (unpublish), draft/active→archived, archived→draft.
+    Anything else raises `invalid_status_transition`. A restrictive RLS policy makes staff
+    inserts drafts only. There is still no DELETE grant on products, variants or brands.
+  - `created_by`/`updated_by` are forced to `auth.uid()` for API writes (trigger).
+  - `products_specs_shape` check: at most 50 `{label_en, value_en, label_ar?, value_ar?}`
+    rows of non-empty strings ≤ 200 chars (the admin UI requires both languages).
+  - `SECURITY INVOKER` helpers that keep the caller's RLS and grants:
+    `set_default_variant`, `reorder_product_media`, `set_primary_product_media`.
+  - Storage: private bucket `product-images` (5 MB limit, JPEG/PNG/WebP only) and policies on
+    `storage.objects`. Anyone may read an object only while a `product_media` row they can see
+    points at it, so anon sees images of public products only; staff read all. Only staff may
+    upload, and only to `products/<existing product uuid>/<[a-z0-9_-] name>.(jpg|jpeg|png|webp)`,
+    with no `..` and no sub-folders. There is no UPDATE policy, so objects can't be overwritten.
+    Staff may delete an object only once no `product_media` row references it. A restrictive
+    policy requires an image `product_media` row to point at an uploaded object.
+  - Orders are untouched: catalog managers still cannot read orders, items or customer
+    emails, or ship.
+- Rollback: `supabase/rollback/20261215230000_admin_catalog_management.rollback.sql` (manual;
+  refuses if images, image metadata or threshold-only ledger rows exist).
+- Tests:
+  - `supabase/tests/admin_catalog.test.sql`: 93 pgTAP tests covering anon, customer with forged
+    metadata, revoked staff, catalog manager and admin; orders staying admin-only; stock
+    ledger and invalid values; lifecycle; images and storage policies.
+  - `catalog_foundation.test.sql`: the `SECURITY DEFINER` allow-list now includes
+    `public.adjust_stock`.
+  - Local results on PostgreSQL 17.12 with `supabase/local-test/supabase_stub.sql`, which
+    mirrors the hosted Storage tables and the `protect_delete` trigger: 93/93, 53/53, 93/93.
+    Apply → rollback → reapply is clean.
+- Frontend:
+  - `/admin` now loads the caller's staff role. Admins get the Orders and Catalog tabs;
+    catalog managers get Catalog only and never load orders.
+  - `src/features/admin/catalog/`:
+    - `CatalogAdmin.tsx`: list with search and status/category filters; editor for EN/AR
+      details, subcategory, brand (pick or create), bilingual specs, variants (SKU, 3-decimal
+      LYD price, minimum order, unit, default, active), stock adjustment with a reason, images
+      (upload, reorder, primary, delete with confirmation) and publish/unpublish/archive/restore.
+    - `service.ts`: Supabase calls plus error mapping.
+    - `validation.ts`: client checks and image-type sniffing.
+  - Tests: `src/test/admin-catalog.test.tsx` (21).
+- Image upload flow: the type, size and magic bytes are checked in the browser. The object is
+  uploaded to a generated path, never the file name, then the metadata row is inserted; if
+  that insert fails, the object is removed. Delete removes the metadata first, then the object.
+- The storefront does not display product images yet. The bucket is private, so showing them
+  needs signed URLs or authenticated downloads (the read policy already allows anon for
+  public products).
+
+Hosted pre-checks (read-only, 2026-12-15): migrations up to `20261215200000`; no buckets and
+no storage policies; Storage tables are owned by `supabase_storage_admin`, and `postgres` can
+insert buckets; direct storage DELETEs need `storage.allow_delete_query`; the one product's
+specs satisfy the new check; the one `adjustment` ledger row has a note.
+
+Hosted rollout (2026-12-15, approved by the owner):
+
+- Dry run: the migration and each pgTAP suite ran in batches that always abort with a final
+  RAISE, so nothing persisted. `admin_catalog` passed 93/93.
+- Two existing suites have failures on hosted with or without this migration, so they are not
+  regressions. They come from the recorded test data:
+  - `catalog_foundation`: 51/53. Test 6 expects an empty catalog, and test 39 expects 2
+    products where the archived TEST product makes 3.
+  - `orders_checkout` aborts on a scalar subquery over all orders, because order MIS-000003
+    exists. It passes 93/93 locally.
+  - Making those suites independent of hosted data is a follow-up.
+- Follow-up done (2026-12-15, tests only, no migration changed): the affected assertions are
+  now scoped to each suite's own fixture IDs. `catalog_foundation` test 6 counts only catalog
+  and staff rows at least as old as the category seed (anything a migration seeded), and
+  test 39 counts the two fixture products. In `orders_checkout`, the owner and admin queries
+  and the direct-write checks on `orders`, `order_items`, `order_emails`, `stock_movements` and
+  `inventory_levels` now filter on the suite's orders or variants. Verified locally on
+  PostgreSQL 17.12 with the stub, both on an empty database and with a local stand-in for the
+  hosted TEST data (archived product + variant, one admin, 2 ledger rows, order MIS-000003):
+  `admin_catalog` 93/93, `catalog_foundation` 53/53, `orders_checkout` 93/93 in both cases.
+  Re-run against hosted the same day, with the owner's approval, through the Management API
+  query endpoint: each suite was one batch whose TAP output was collected in a temp table and
+  returned by a final RAISE, so every batch aborted. Hosted results: `admin_catalog` 93/93,
+  `catalog_foundation` 53/53, `orders_checkout` 93/93. A read-only snapshot before and after
+  matched on every row count, on MIS-000003 (still `placed`, 1.000 LYD, same `updated_at`), its
+  sent confirmation, the TEST inventory (1/1) and the installed extensions (pgTAP not left
+  installed). Only `order_number_seq` moved (7 -> 11), because sequences do not roll back.
+- Applied in one committed transaction. `schema_migrations` records version `20261215230000`,
+  name `admin_catalog_management`.
+- Verified after applying:
+  - the bucket is private, 5 MB, JPEG/PNG/WebP;
+  - the 4 storage policies exist;
+  - `SECURITY DEFINER` functions are exactly `sync_variant_stock_status`, `place_order`,
+    `mark_order_shipped` and `adjust_stock`;
+  - anon can execute 0 app functions; nobody can write inventory or the ledger directly;
+    there are no DELETE grants on products, variants or brands;
+  - row counts are unchanged and pgTAP was not left installed;
+  - `admin_catalog` 93/93 and `catalog_foundation` 51/53 (same two) against the live schema.
+- The test suites advanced `order_number_seq`, so some order numbers were skipped.
+
+Still open:
+
+- No live UI check yet. Use the admin account, or create a TEST ONLY catalog-manager
+  account (ask the owner first).
+- The storefront does not display images yet; that needs signed URLs.
+
+## P1c pay on delivery, delivery, and satisfaction survey (2026-12-15)
+
+Order lifecycle, end to end:
+
+1. **Customer places the order** (`/checkout`). Cash on delivery is the only
+   payment method. It is shown as a fixed choice, sent as
+   `payment_method: "cash_on_delivery"`, and validated by `place_order`; any
+   other value is rejected. The review and confirmation screens show the amount
+   to pay on delivery, which is the server-confirmed total. A notice appears if
+   it differs from the cart. Placing is blocked if the cart changed (for example
+   in another tab) after the review screen opened.
+   → **Order confirmation email**, which states the amount due in cash.
+2. **Admin marks it shipped** (`/admin`, `ship-order`).
+   → **Shipping notice**, which repeats the amount due.
+3. **Admin marks it delivered and paid** (`/admin`, "Mark as delivered &
+   payment collected"). Two confirmations are required: the order was handed
+   over, and the full amount was collected in cash. The `deliver-order` Edge
+   Function calls `public.mark_order_delivered(order_id, true, true)`, which:
+   - re-checks the admin role in the database;
+   - requires the order to be shipped;
+   - sets `status = delivered`, `payment_status = paid`, `paid_at`, and
+     `amount_collected_lyd = total_lyd`;
+   - creates the survey token;
+   - queues two emails.
+
+   A retry is safe: it changes nothing twice.
+   → **Delivery receipt email**, sent immediately ("payment received").
+4. **Satisfaction survey email** ("enquête"), sent `survey_delay` after delivery
+   (2 days, in `app_private.order_settings`). It links to
+   `${PUBLIC_SITE_URL}/survey?token=<64 hex>`. The `/survey` page needs no
+   sign-in. It shows only the order number, takes a 1–5 rating and an optional
+   comment (≤ 2000 characters), and accepts one answer per order. Customers can
+   read their own survey row, and admins all of them. The token is readable only
+   by `service_role` (the email sender), never through the customer API.
+
+Scheduled sending:
+- pg_cron job `mis-dispatch-order-emails` runs every 10 minutes and calls
+  `app_private.dispatch_order_emails()`.
+- That function uses pg_net to POST to the `dispatch-order-emails` Edge
+  Function. The function is deployed with `verify_jwt = false` and authorized
+  by the `x-dispatch-secret` header, compared in constant time.
+- The function sends every due job from `claim_due_order_emails()`: surveys
+  whose delay has passed, and retries of failed emails (fewer than 8 attempts).
+- A job is never claimable before its `send_after` (the claim answers
+  `not_due`).
+
+Secrets and configuration (values never in the repository or chat):
+- Edge Function secret `DISPATCH_SECRET`. The same value is in Vault as
+  `mis_dispatch_secret`.
+- Vault `mis_functions_url` is
+  `https://qjheeyqrabmqpbhtovft.supabase.co/functions/v1`.
+- **`PUBLIC_SITE_URL` (Edge Function secret) is not set yet.** Survey links
+  default to `https://masteris.ly`. Set it to the real public site URL before
+  the first survey is due.
+
+Files:
+- Migrations: `supabase/migrations/20261216090000_order_delivery_payment_survey.sql`
+  and `supabase/migrations/20261216090100_order_email_dispatch_schedule.sql`.
+- Tests: `supabase/tests/order_delivery_survey.test.sql` (45 assertions).
+- Functions: `supabase/functions/deliver-order` and
+  `supabase/functions/dispatch-order-emails`.
+- Pages: `src/features/survey/SurveyPage.tsx` and `src/routes/survey.tsx`.
+
+Hosted rollout (2026-12-15, after the Supabase maintenance window):
+- Both migrations were applied in one transaction, after checking that the
+  history matched exactly. They were recorded in
+  `supabase_migrations.schema_migrations`.
+- The pg_net and pg_cron extensions were enabled.
+- Deployed `send-order-confirmation` v5, `ship-order` v5, `deliver-order` v1
+  and `dispatch-order-emails` v1.
+- Smoke tests:
+  - the dispatcher answers 401 without the secret or with a wrong one;
+  - the scheduled database call reached it and got 200 (`due: 0`);
+  - anon `get_order_survey` with an unknown token answers `not_found`;
+  - anon cannot read `order_surveys`.
+- pgTAP on hosted (rolled back):
+  - `order_delivery_survey` 45/45;
+  - the fixture-scoped `orders_checkout` 93/93 and `admin_catalog` 93/93 from
+    branch `claude/optimistic-pasteur-x12271`.
+- End-to-end test on hosted (2026-12-15, approved by the owner), using test
+  order MIS-000003:
+  - The test customer was made a temporary admin and revoked afterwards
+    (`staff_members.is_active = false`).
+  - Through `/admin` in a browser: shipped, then delivered with payment
+    collected (1.000 LYD). The shipping notice and delivery receipt were sent.
+  - The survey `send_after` was moved to now, then the scheduled dispatcher
+    sent the survey email (Resend `last_event: delivered`).
+  - The link from that email opened `/survey`; a rating of 5 was submitted.
+    Reopening it showed "already answered".
+  - MIS-000003 is now `delivered` / `paid`. All of its records are TEST data.
+
+Merge note: branch `claude/optimistic-pasteur-x12271` (admin catalog management)
+was merged with this work. `catalog_foundation` tests 50 and 51 now list the
+functions of both, and `AdminPage.tsx` combines the catalog and order areas.
+
+## P1d cancel order and failed delivery (2026-12-15)
+
+Admin actions on `/admin` → order. Both are enforced in the database (admin role, order state) and
+are safe to retry.
+
+- **Record failed delivery attempt** (shipped orders). Calls `record-failed-delivery` →
+  `public.record_failed_delivery(order_id, expected_attempts, note)`.
+  - Counts the attempt and stores an optional staff note.
+  - The order stays `shipped`, so it can be delivered later or cancelled.
+  - After the first failure the customer is emailed ("we couldn't deliver; our team will contact
+    you on <phone> to arrange a new delivery", with the amount due). Later attempts are logged
+    only.
+  - `expected_attempts` makes a retried click harmless.
+- **Cancel order** (placed or shipped, never delivered). Calls `cancel-order` →
+  `public.cancel_order(order_id, reason, confirmed, restock, note)`.
+  - Reasons: `customer_request`, `delivery_failed`, `out_of_stock`, or `other` (a note is
+    required).
+  - A placed order releases its stock reservation (a `release` movement).
+  - For a shipped order the admin must answer whether the goods came back. Yes puts them back on
+    hand (a `return` movement); no leaves stock reduced (lost or damaged).
+  - Unsent emails of the order are stopped, and the customer gets a cancellation email (en/ar)
+    with a customer-friendly reason and "no payment has been taken".
+  - Ship and deliver refuse cancelled orders (`order_cancelled`). A delivered order cannot be
+    cancelled.
+- **Staff notes** are stored in `public.order_events`, readable by admins only. Customers can read
+  their own order rows, so notes are not stored there. Customers see the status `Cancelled` and
+  the reason.
+
+Files:
+- Migration: `supabase/migrations/20261216120000_order_cancel_failed_delivery.sql`.
+- Tests: `supabase/tests/order_cancel.test.sql` (53 assertions).
+- Functions: `supabase/functions/cancel-order` and `supabase/functions/record-failed-delivery`.
+
+Hosted rollout (2026-12-15):
+- The migration was applied in one transaction after the history guard, and recorded.
+- All six order functions were (re)deployed. The new ones answer 401 without auth.
+- pgTAP on hosted, rolled back: 337/337 across all five suites. `order_delivery_survey` was
+  scoped to its own fixture order so it passes beside the hosted test survey.
+- The actions have not yet been clicked through on hosted: no open (placed or shipped) order
+  exists there.
+
+## Vercel preview hosting (2026-12-15)
+
+- Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory
+  `master-industrial-supplies`, linked to GitHub `ITOuday/mis`.
+- **Preview only.** The project's "Ignored Build Step" is
+  `if [ "$VERCEL_ENV" = "production" ]; then exit 0; else exit 1; fi`, so pushes to `main`
+  do not build a production deployment; every other branch gets a preview. Remove it only
+  when launching.
+- Env vars (Preview only): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public key).
+- Previews use Vercel Authentication (visitors must be signed in to Vercel on the team).
+- Supabase Auth redirect allow list includes `/account` and `/account?mode=update-password`
+  for the preview hosts in use. Per-deployment URLs change on every deploy; the stable
+  per-branch alias is `master-industrial-supplies-git-<branch>-itouday.vercel.app`.
+- The previews talk to the PRODUCTION Supabase project. The archived test product
+  (`test-only-do-not-purchase`, 1 LYD) was re-published with stock 1 for preview testing:
+  archive it (or set stock to 0) before launch.
+
 ## Not implemented yet
 
-- Persistent product, inventory, order, customer, and admin data.
-- Admin sign-in, roles, authorization, and protected admin routes.
-- Live checkout or payment processing.
-- Supabase Storage, Realtime, and Edge Functions. These were discussed as
-  possible future features but were not set up.
-- Production hosting environment variables/deployment verification. The local
-  `.env.local` does not configure a deployed frontend; verify the hosting
-  provider's public Supabase URL and publishable-key variables separately
-  before launch.
+- Online payment processing (intentionally not connected; cash on delivery
+  only), delivery fees and taxes. Today the cash collected is recorded as the
+  order total; a delivery fee would need its own column and admin input.
+- Refunds (not needed while payment is cash on delivery) and customer-initiated cancellation
+  (customers ask the team; an admin cancels).
+- Survey results report for admins (answers are stored in
+  `public.order_surveys`; admins can read them via the API or SQL editor).
+- Supabase Realtime. Storefront display of product images (signed URLs).
+- Production hosting: Vercel previews work (see "Vercel preview hosting"); production
+  deployment, custom domain, Production env vars and `PUBLIC_SITE_URL` are not set up.
 
 ## Validation history
 

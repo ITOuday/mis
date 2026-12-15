@@ -6,40 +6,34 @@
 - `/search?q=…`: search by English/Arabic name, brand, SKU or department; same filters as shop.
 - `/product/:productId`: details, specifications, stock, quantity selector and related products.
 - `/cart`: persistent quantities, removal, subtotal and stock validation.
-- `/checkout`: validated customer/delivery form, editable review and demo completion.
+- `/checkout`: signed-in, email-verified customers place real orders through
+  `public.place_order()`. Only variant IDs and quantities are sent; prices, stock and minimums
+  are re-validated on the server. A retry reuses the same idempotency key (kept per browser
+  tab), so it cannot create a duplicate order. The cart is cleared only after the order commits;
+  then the confirmation email is requested from the `send-order-confirmation` Edge Function.
+  In local development without Supabase it falls back to the original demo preview.
 
-Language and cart are saved in optional browser localStorage (`mis-lang`, `mis-cart`).
-Customer details exist only in component state, not localStorage or a server. Demo completion
-does not send a request, take payment, create an order or clear the cart.
+Language and cart are saved in optional browser localStorage (`mis-lang`, `mis-cart`). The cart
+is a convenience only; the order is the server's record.
 
-## Connecting an API later
+## Catalog source
 
-`catalog.ts` exposes a `CatalogService` interface with async `list(query)` and `get(id)`.
-The current implementation wraps 18 illustrative product fixtures. Components consume this
-adapter through React Query and include pending, failed, empty and missing-product states.
-Replace the adapter implementation, keeping `Product`, localized names and query contracts
-(or map API responses into those types). For browser requests use relative URLs such as
-`/api/products`, with a same-origin backend/proxy; do not hard-code localhost.
+`catalog.ts` exposes `catalogService` (`list(query)`, `get(id)`) and `catalogSource`:
 
-Current list queries return a full array and paginate client-side. For a larger catalog,
-change the adapter result to `{ items, total, page }` and move filtering/pagination to the API.
-Category and subcategory numbers are stable fixture indices in `translations.ts`; map them
-to backend category IDs when introducing an authoritative category endpoint.
+- `live`: Supabase is configured; `supabaseCatalog.ts` reads public products with their default
+  public variant. Stock is shown as a band (`in_stock`, `low_stock`, `out_of_stock`), never a
+  count.
+- `demo`: local development without Supabase; the 18 illustrative fixtures.
+- `none`: a production build without Supabase shows an empty catalog, never sample data.
 
-`OrderDraft` in `CheckoutPage.tsx` describes customer details and product IDs/quantities for a
-future orders endpoint. Introduce an order service and submission mutation at the explicit
-review-confirmation boundary. Recheck the cart and availability, calculate prices, delivery
-and taxes on the server, and use idempotency for order creation. Never trust browser totals.
-Only clear the cart after the backend confirms success. Add pending/error/retry UI to the
-mutation and replace demo-only messaging once real submission is enabled.
-
-Illustrations are category icons, not product photography. Replace them and sample specs,
-prices, stock and brand names with validated catalog data before launch.
+Product specs are read from `products.specs` as
+`[{label_en, label_ar?, value_en, value_ar?}]`.
 
 ## Additional frontend pages
 
 Company pages (`../company/CompanyPages.tsx`): `/about`, `/services`, `/faq`, `/contact`.
 Customer support pages (`../company/SupportPages.tsx`):
+
 - `/account`: sign-in, registration and password-reset previews. No authentication occurs;
   passwords are never stored and form fields are reset on preview completion.
 - `/quote`: manual project requirements, optional cart-reference import and editable preview.

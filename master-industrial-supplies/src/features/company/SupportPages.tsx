@@ -16,14 +16,19 @@ import {
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
 import { useCartProducts } from "@/features/store/CartPage";
 import { useAuth } from "@/features/auth/useAuth";
+import { MyOrders } from "@/features/orders/MyOrders";
 
 export type AccountMode = "signin" | "register" | "reset" | "update-password";
+/** Pages a sign-in may return to (allowlisted; never an arbitrary URL). */
+export type AccountRedirect = "/checkout" | "/cart";
 type AccountFeedback = "verify" | "reset" | "password-updated" | null;
 
 export function AccountPage({
   initialMode = "signin",
+  redirect,
 }: {
   initialMode?: AccountMode;
+  redirect?: AccountRedirect | undefined;
 }) {
   const { lang } = useStore();
   const { client, user, loading, sessionError } = useAuth();
@@ -107,7 +112,7 @@ export function AccountPage({
           options: {
             data: { full_name: fullName, company },
             emailRedirectTo: new URL(
-              "/account",
+              redirect ? `/account?redirect=${redirect}` : "/account",
               window.location.origin,
             ).toString(),
           },
@@ -288,6 +293,14 @@ export function AccountPage({
                   )}
                 </p>
               )}
+              {redirect && (
+                <a className={button} href={redirect}>
+                  {redirect === "/checkout"
+                    ? text("Continue to checkout", "المتابعة لإتمام الطلب")
+                    : text("Back to cart", "العودة للسلة")}
+                </a>
+              )}
+              <MyOrders />
               <button className={button} disabled={busy} onClick={signOut}>
                 <LogOut className="me-2 h-4 w-4" />
                 {text("Sign out", "تسجيل الخروج")}

@@ -1,9 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AccountPage, type AccountMode } from "@/features/company/SupportPages";
+import {
+  AccountPage,
+  type AccountMode,
+  type AccountRedirect,
+} from "@/features/company/SupportPages";
 export const Route = createFileRoute("/account")({
   validateSearch: (search: Record<string, unknown>) => {
     const mode = search["mode"];
+    const redirect = search["redirect"];
     return {
+      redirect:
+        redirect === "/checkout" || redirect === "/cart"
+          ? (redirect as AccountRedirect)
+          : undefined,
       mode:
         mode === "register" || mode === "reset" || mode === "update-password"
           ? mode
@@ -24,6 +33,6 @@ export const Route = createFileRoute("/account")({
 });
 
 function AccountRoute() {
-  const { mode } = Route.useSearch();
-  return <AccountPage initialMode={mode} />;
+  const { mode, redirect } = Route.useSearch();
+  return <AccountPage initialMode={mode} redirect={redirect} />;
 }

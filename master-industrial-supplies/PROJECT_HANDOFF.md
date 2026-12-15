@@ -158,6 +158,44 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   branch. Follow `AGENTS.md` for the approved database/schema workflow; do not
   make schema changes outside that process.
 
+## P1 catalog foundation (drafted, not applied)
+
+- Branch: `claude/fervent-shannon-s72phu`, based on `sync/current-workspace`.
+- The owner manages the Supabase project directly and explicitly authorised CLI
+  migrations for this phase despite the database rule in `AGENTS.md`. `AGENTS.md`
+  itself was left unchanged; reconcile it before further schema phases.
+- Files:
+  - `supabase/migrations/20261215120000_catalog_foundation.sql`: categories
+    (exactly two levels), brands, products, variants (unique uppercase SKU,
+    `price_lyd numeric(12,3)`), product media metadata, `staff_members` with
+    roles `admin` and `catalog_manager`, column-level grants, and RLS.
+  - `supabase/migrations/20261215120100_catalog_categories_seed.sql`: the 8
+    departments and 32 subcategories from `translations.ts`. Whole-set conflict
+    detection: inserts only into an empty table, an exact match is a no-op, and
+    any difference raises with nothing applied. **Slugs are proposed and still
+    pending owner review.**
+  - `supabase/tests/catalog_foundation.test.sql`: 53 pgTAP assertions.
+  - `supabase/rollback/20261215120000_catalog_foundation.rollback.sql`: manual
+    rollback, deliberately outside `migrations/`. It refuses to run if catalog
+    or staff tables hold data.
+  - `src/test/category-seed.test.ts`: checks the seed rows against
+    `translations.ts`.
+- Security design: public visibility is stored on each row (`is_public`) and kept
+  consistent by `ON UPDATE CASCADE` composite foreign keys, so no policy queries
+  its own table and no `SECURITY DEFINER` function is used. `has_staff_role` is
+  `SECURITY INVOKER` and can only see the caller's own staff row. `anon` can
+  execute no app functions. Default privileges for new `public` tables are
+  revoked from `anon` and `authenticated`.
+- No products, brands, variants, media, storage buckets or staff rows are created.
+- Verified only on a throwaway local PostgreSQL 17.12 with Supabase role and
+  `auth.uid()` stand-ins: migrations apply, pgTAP 53/53 passes, seed conflict
+  scenarios raise, and apply, rollback and reapply succeed. `supabase test db`
+  and the hosted project were not used.
+- Before any hosted push: the owner approves read-only checks
+  (`supabase migration list --linked`, list of `public` tables), reviews the
+  slugs, reviews the `db push --dry-run` output, and takes a schema backup.
+  The two temporary `todos` migrations may still appear in the hosted history.
+
 ## Not implemented yet
 
 - Persistent product, inventory, order, customer, and admin data.

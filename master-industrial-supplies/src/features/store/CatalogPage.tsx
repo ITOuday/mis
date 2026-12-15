@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { catalogService, type CatalogQuery } from "./catalog";
+import { pageWindow } from "./pagination";
 import { useStore } from "./state";
 import { T } from "./translations";
 import { StoreShell, ProductCard, Empty, input, useText } from "./ui";
@@ -8,6 +9,59 @@ import { BrandBanner } from "./BrandsPage";
 import { groupBrands, useBrands } from "./brands";
 
 const BRAND_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+const PAGE_SIZE = 9;
+
+function Pagination({
+  page,
+  pages,
+  onChange,
+}: {
+  page: number;
+  pages: number;
+  onChange: (page: number) => void;
+}) {
+  const text = useText();
+  const cell = "min-w-10 border px-3 py-2 text-sm";
+  return (
+    <nav
+      aria-label={text("Pagination", "الصفحات")}
+      className="mt-8 flex flex-wrap items-center justify-center gap-2"
+    >
+      <button
+        className={`${cell} bg-card disabled:opacity-40`}
+        disabled={page <= 1}
+        onClick={() => onChange(page - 1)}
+      >
+        {text("Previous", "السابق")}
+      </button>
+      {pageWindow(page, pages).map((n, i) =>
+        n === "gap" ? (
+          <span key={`gap-${i}`} aria-hidden className="px-1">
+            …
+          </span>
+        ) : (
+          <button
+            key={n}
+            aria-current={page === n ? "page" : undefined}
+            aria-label={text(`Page ${n}`, `الصفحة ${n}`)}
+            onClick={() => onChange(n)}
+            className={`${cell} ${page === n ? "bg-secondary text-secondary-foreground" : "bg-card"}`}
+          >
+            {n}
+          </button>
+        ),
+      )}
+      <button
+        className={`${cell} bg-card disabled:opacity-40`}
+        disabled={page >= pages}
+        onClick={() => onChange(page + 1)}
+      >
+        {text("Next", "التالي")}
+      </button>
+    </nav>
+  );
+}
 
 export function parseCatalogSearch(
   search: Record<string, unknown>,
@@ -209,7 +263,7 @@ export function CatalogPage({
             </a>
           </form>
         </aside>
-        <div>
+        <div className="min-w-0">
           {brand && (
             <BrandBanner brand={brand} parent={parent} subBrands={subBrands} />
           )}
@@ -251,32 +305,21 @@ export function CatalogPage({
           ) : (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {data.slice((page - 1) * 9, page * 9).map((p) => (
-                  <ProductCard key={p.id} product={p} />
-                ))}
+                {data
+                  .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+                  .map((p) => (
+                    <ProductCard key={p.id} product={p} />
+                  ))}
               </div>
-              {data.length > 9 && (
-                <nav
-                  aria-label={text("Pagination", "الصفحات")}
-                  className="mt-8 flex justify-center gap-2"
-                >
-                  {Array.from(
-                    { length: Math.ceil(data.length / 9) },
-                    (_, i) => (
-                      <button
-                        key={i}
-                        aria-current={page === i + 1 ? "page" : undefined}
-                        onClick={() => {
-                          setPage(i + 1);
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }}
-                        className={`border px-4 py-2 ${page === i + 1 ? "bg-secondary text-secondary-foreground" : "bg-card"}`}
-                      >
-                        {i + 1}
-                      </button>
-                    ),
-                  )}
-                </nav>
+              {data.length > PAGE_SIZE && (
+                <Pagination
+                  page={page}
+                  pages={Math.ceil(data.length / PAGE_SIZE)}
+                  onChange={(next) => {
+                    setPage(next);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                />
               )}
             </>
           )}

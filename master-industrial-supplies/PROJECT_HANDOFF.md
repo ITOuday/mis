@@ -656,6 +656,45 @@ for all 11 brands, to upload unaltered from `/admin` → Catalog → Brands.
   cloud session has no staff login and must not use the service-role key.
 - Tests: `src/test/search.test.tsx` (10).
 
+## Quote requests (2026-12-15, branch `claude/brands-storefront`)
+
+Flow agreed with the owner: anyone (no account needed) sends a request from `/quote`; it appears
+in `/admin` → Quotes; an admin reviews it, which emails the customer once that the request is
+being handled and that the team will contact them soon; the team follows up by hand (phone or
+email, notes kept in the request) and closes it with an outcome. No team email alert (admin list
+only).
+
+- Migration `supabase/migrations/20261216170000_quote_requests.sql` (forward-only):
+  - `quote_requests` (reference `Q-000001`, contact details, requirements, optional cart snapshot
+    `[{sku,name,quantity}]` ≤ 100 lines, locale, status `new → in_review → closed`, outcome
+    `won | lost | no_response | spam`, admin-only `staff_note` ≤ 2000, idempotency key) and the
+    `quote_emails` outbox (one "being handled" email per request).
+  - `submit_quote_request(jsonb, uuid)`: anon + authenticated, SECURITY DEFINER; validates and
+    normalizes input, links `customer_id` when signed in, rate limits (5 per email per 24 h,
+    60 overall per 10 min), idempotent per key. Sends no email.
+  - `review_quote_request(uuid)` (admin, SECURITY DEFINER): `new → in_review`, queues the email
+    once; repeat calls change nothing. `close_quote_request(uuid, outcome, note)` (admin):
+    closes from new/in_review, appends the closing note, stops an unsent email.
+  - `claim_quote_email` / `complete_quote_email`: service_role only (same lease rules as orders).
+  - RLS: only active admins read requests/emails and may update `staff_note`; catalog managers,
+    customers and anon read nothing.
+- Edge Function `supabase/functions/review-quote` (`verify_jwt` on): calls `review_quote_request`
+  as the caller, then sends the email with Resend through `_shared/quote-email.ts` (EN/AR,
+  escaped, Idempotency-Key `quote-in-review/<id>`). 200 when sent, 207 when reviewed but the email
+  was not sent (the admin screen offers "Retry the email").
+- Frontend: `src/features/quotes/` (`QuotePage.tsx` form with spam trap, cart items checkbox and
+  pre-fill for signed-in customers; `QuotesAdmin.tsx` list/filters/detail with review, notes,
+  close; `service.ts`). `/admin` shows a Quotes tab (with the count of new requests) to admins.
+- Tests: `supabase/tests/quote_requests.test.sql` (56 pgTAP); the allowlists in
+  `catalog_foundation.test.sql` now include the three quote functions. Vitest:
+  `src/test/quote-email.test.ts`, `src/test/admin-quotes.test.tsx`, quote cases in
+  `src/test/support-pages.test.tsx`.
+- Rollback: `supabase/rollback/20261216170000_quote_requests.rollback.sql` (refuses if any
+  request exists).
+- Emails use the same Resend secrets as orders (`RESEND_API_KEY`, `ORDER_EMAIL_FROM`, optional
+  `ORDER_EMAIL_REPLY_TO`). While the sender is Resend's sandbox, emails reach only the Resend
+  account owner and Resend test addresses.
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

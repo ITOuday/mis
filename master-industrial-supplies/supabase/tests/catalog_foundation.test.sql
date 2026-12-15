@@ -197,16 +197,17 @@ select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || 
            where n.nspname in ('public', 'app_private')
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
              and has_function_privilege('anon', p.oid, 'EXECUTE')),
-          array['public.get_order_survey', 'public.submit_order_survey'],
-          'anon can execute only the token-based survey functions');
+          array['public.get_order_survey', 'public.submit_order_survey', 'public.submit_quote_request'],
+          'anon can execute only the token-based survey functions and the quote request form');
 select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || '.' || p.proname) from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private') and p.prosecdef
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
           array['app_private.sync_variant_stock_status', 'public.adjust_stock', 'public.cancel_order',
-                'public.get_order_survey', 'public.mark_order_delivered', 'public.mark_order_shipped',
-                'public.place_order', 'public.record_failed_delivery', 'public.submit_order_survey'],
-          'the only SECURITY DEFINER functions are the reviewed order, survey, adjust_stock and stock-band functions');
+                'public.close_quote_request', 'public.get_order_survey', 'public.mark_order_delivered',
+                'public.mark_order_shipped', 'public.place_order', 'public.record_failed_delivery',
+                'public.review_quote_request', 'public.submit_order_survey', 'public.submit_quote_request'],
+          'the only SECURITY DEFINER functions are the reviewed order, survey, quote, adjust_stock and stock-band functions');
 select ok((select not prosecdef and proconfig @> array['search_path=""']
            from pg_proc where oid = 'app_private.has_staff_role(public.staff_role[])'::regprocedure),
           'has_staff_role is SECURITY INVOKER with an empty search_path');

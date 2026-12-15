@@ -504,8 +504,17 @@ Hosted rollout (2026-12-15, after the Supabase maintenance window):
   - `order_delivery_survey` 45/45;
   - the fixture-scoped `orders_checkout` 93/93 and `admin_catalog` 93/93 from
     branch `claude/optimistic-pasteur-x12271`.
-- Hosted data unchanged. MIS-000003 is still `placed` and unpaid, and was not
-  advanced.
+- End-to-end test on hosted (2026-12-15, approved by the owner), using test
+  order MIS-000003:
+  - The test customer was made a temporary admin and revoked afterwards
+    (`staff_members.is_active = false`).
+  - Through `/admin` in a browser: shipped, then delivered with payment
+    collected (1.000 LYD). The shipping notice and delivery receipt were sent.
+  - The survey `send_after` was moved to now, then the scheduled dispatcher
+    sent the survey email (Resend `last_event: delivered`).
+  - The link from that email opened `/survey`; a rating of 5 was submitted.
+    Reopening it showed "already answered".
+  - MIS-000003 is now `delivered` / `paid`. All of its records are TEST data.
 
 Merge note: branch `claude/optimistic-pasteur-x12271` (admin catalog management)
 was merged with this work. `catalog_foundation` tests 50 and 51 now list the

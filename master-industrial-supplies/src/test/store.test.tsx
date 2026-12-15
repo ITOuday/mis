@@ -10,6 +10,7 @@ import {
 } from "@/features/store/catalog";
 import { parseCart, StoreProvider } from "@/features/store/state";
 import { parseCatalogSearch } from "@/features/store/CatalogPage";
+import { pageWindow } from "@/features/store/pagination";
 import { ProductPage } from "@/features/store/ProductPage";
 import { CartPage } from "@/features/store/CartPage";
 import { CheckoutPage } from "@/features/store/CheckoutPage";
@@ -207,5 +208,15 @@ describe("Saved cart", () => {
   it("shows a missing product state", async () => {
     await render(<ProductPage id="not-a-product" />);
     expect(container.textContent).toContain("Product not found");
+  });
+});
+
+describe("Catalog pagination", () => {
+  it("shows the first, last and nearby pages with gaps, whatever the page count", () => {
+    expect(pageWindow(1, 3)).toEqual([1, 2, 3]);
+    expect(pageWindow(1, 27)).toEqual([1, 2, "gap", 27]);
+    expect(pageWindow(14, 27)).toEqual([1, "gap", 13, 14, 15, "gap", 27]);
+    expect(pageWindow(27, 27)).toEqual([1, "gap", 26, 27]);
+    expect(pageWindow(3, 5)).toEqual([1, 2, 3, 4, 5]);
   });
 });

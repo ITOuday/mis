@@ -137,8 +137,8 @@ reset role;
 
 -- ---------------------------------------------------------------- signed-in customer (not staff)
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}';
-set local role authenticated;
 update auth.users set raw_user_meta_data = '{"role":"admin"}' where id = '00000000-0000-0000-0000-00000000000d';
+set local role authenticated;
 select throws_ok($$ insert into brands (slug, name) values ('cust-brand', 'X') $$, '42501', null,
                  'customer cannot write, even with user_metadata.role = admin');
 select is((select count(*)::int from products), 1, 'customer sees no drafts');
@@ -187,10 +187,12 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
            where n.nspname in ('public', 'app_private')
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
              and has_function_privilege('anon', p.oid, 'EXECUTE')), 0, 'anon can execute no app functions');
-select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || '.' || p.proname) from pg_proc p
+           join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private') and p.prosecdef
-             and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')), 0,
-          'no SECURITY DEFINER functions exist');
+             and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
+          array['app_private.sync_variant_stock_status', 'public.mark_order_shipped', 'public.place_order'],
+          'the only SECURITY DEFINER functions are the reviewed place_order, mark_order_shipped and stock-band trigger');
 select ok((select not prosecdef and proconfig @> array['search_path=""']
            from pg_proc where oid = 'app_private.has_staff_role(public.staff_role[])'::regprocedure),
           'has_staff_role is SECURITY INVOKER with an empty search_path');

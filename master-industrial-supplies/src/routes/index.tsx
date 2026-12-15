@@ -41,7 +41,7 @@ export const Route = createFileRoute("/")({
 
 import { useStore } from "@/features/store/state";
 import { SiteHeader, SiteFooter, ProductCard } from "@/features/store/ui";
-import { catalogService } from "@/features/store/catalog";
+import { catalogService, catalogSource } from "@/features/store/catalog";
 import { useQuery } from "@tanstack/react-query";
 import { T } from "@/features/store/translations";
 
@@ -190,9 +190,13 @@ function Index() {
             {rtl ? "منتجات مختارة" : "Featured products"}
           </SectionTitle>
           <p className="mb-5 text-xs text-muted-foreground">
-            {rtl
-              ? "كتالوج تجريبي · الأسعار والتوفر أمثلة توضيحية"
-              : "Demo catalog · Sample prices and availability"}
+            {catalogSource === "live"
+              ? rtl
+                ? "الأسعار بالدينار الليبي · يتم تأكيد التوصيل والضرائب مع طلبك"
+                : "Prices in LYD · Delivery and taxes confirmed with your order"
+              : rtl
+                ? "كتالوج تجريبي · الأسعار والتوفر أمثلة توضيحية"
+                : "Demo catalog · Sample prices and availability"}
           </p>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {featured.isPending ? (

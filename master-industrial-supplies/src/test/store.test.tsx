@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   catalogService,
   filterProducts,
+  isAvailable,
   products,
 } from "@/features/store/catalog";
 import { parseCart, StoreProvider } from "@/features/store/state";
@@ -61,7 +62,7 @@ describe("Catalog adapter", () => {
     const filtered = filterProducts(products, { category: 3, subcategory: 1 });
     expect(filtered.map((p) => p.id)).toEqual(["work-gloves"]);
     expect(
-      filterProducts(products, { inStock: true }).every((p) => p.stock > 0),
+      filterProducts(products, { inStock: true }).every((p) => isAvailable(p)),
     ).toBe(true);
     const sorted = filterProducts(products, { sort: "price-asc" });
     expect(sorted[0]?.id).toBe("work-gloves");

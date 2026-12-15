@@ -72,13 +72,19 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
 - Fixed the Arabic navigation flash by initializing the locale from
   `localStorage` and synchronizing the document language/direction before paint.
 
-### Public admin frontend
+### Admin order area (replaces the former public demo dashboard)
 
-- Added `/admin`, a responsive English/Arabic dashboard shell with sample
-  metrics, orders, inventory, and navigation.
-- It is intentionally public and visual-only. It has no admin authentication,
-  database access, or working management actions. Do not treat it as a secure
-  admin surface until authorization and backend controls are implemented.
+- `/admin` now shows orders only to an active `admin` in `public.staff_members`.
+  The page asks for sign-in and shows "Access denied" to everyone else, but the
+  real enforcement is server-side: row level security returns other customers'
+  orders only to admins, and `public.mark_order_shipped()` re-checks the role.
+- Admins can list orders, open one (items, contact and delivery details), and
+  run one action: "Mark as shipped & notify customer". It requires a dispatch
+  confirmation, accepts optional carrier, tracking number and https tracking
+  link, and sends a localized (English/Arabic) shipped email once. If the email
+  fails, the page says so and offers a retry that never repeats the status
+  change, stock movement or email.
+- No other admin actions (refunds, deletes, cancellations, catalog editing).
 
 ### User accounts
 
@@ -216,13 +222,71 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   owner's personal cloud environment "mis" (for `api.supabase.com`). Remove or
   rotate it there when it is no longer needed.
 
+## P1b orders, inventory, email and admin shipping (2026-12-15)
+
+Files:
+
+- Migration `supabase/migrations/20261215200000_orders_inventory_email.sql`
+  (applied to hosted on 2026-12-15 and recorded in the migration history).
+  It adds:
+  - `inventory_levels` (exact stock, staff-only) and the public
+    `product_variants.stock_status` band;
+  - `orders`, `order_items` (SKU/name/price snapshots), the append-only
+    `stock_movements` ledger, and the `order_emails` outbox (one row per order
+    and kind: `confirmation`, `shipped`);
+  - `public.place_order(items, contact, idempotency_key)`: signed-in,
+    email-verified customers only. It recalculates prices, checks minimums,
+    reserves stock atomically (no overselling), is idempotent per key, and
+    queues the confirmation to the account email;
+  - `public.mark_order_shipped(...)`: admin only, idempotent; it moves stock
+    from reserved to shipped and queues the shipped email;
+  - `claim_order_email` / `complete_order_email`: `service_role` only.
+- Tests: `supabase/tests/orders_checkout.test.sql` (93 pgTAP tests) and the
+  updated `catalog_foundation.test.sql` (53). Both pass locally and against
+  hosted in rolled-back runs.
+- Edge Functions (deployed to hosted, `verify_jwt` on):
+  - `send-order-confirmation` sends the confirmation for an order the caller
+    can read;
+  - `ship-order` is the admin "mark as shipped & notify" action.
+  - Both share `supabase/functions/_shared/` (runtime-neutral logic that Vitest
+    also tests).
+- Frontend:
+  - `src/features/store/supabaseCatalog.ts` loads the live catalog when
+    Supabase is configured. Fixtures are used only in local development, and
+    production shows an empty catalog rather than sample data.
+  - `CheckoutPage` places real orders. It needs a signed-in, verified account,
+    reuses one idempotency key per attempt, clears the cart only after commit,
+    and offers email status and retry.
+  - The account page lists "My orders" and supports `?redirect=/checkout`.
+  - Services live in `src/features/orders/`.
+- Live end-to-end test: `e2e/checkout.live.test.ts`. Run it explicitly with
+  `npx vitest run --config e2e/vitest.config.ts` and the `E2E_*` variables. It
+  is not part of `npm test`.
+
+Setup still needed by the owner:
+
+1. Resend for order emails. Add these in Supabase Dashboard → Edge Functions →
+   Secrets:
+   - `RESEND_API_KEY`
+   - `ORDER_EMAIL_FROM`, a sender on a domain verified in Resend, e.g.
+     `Master Industrial Supplies <orders@masteris.ly>`
+   - optionally `ORDER_EMAIL_REPLY_TO`
+
+   Until then the functions answer `not_configured`, send nothing, and keep
+   the email job pending so it can be sent later. Auth SMTP currently uses
+   Resend's sandbox `resend.dev` sender, which can deliver only to the Resend
+   account owner and test addresses.
+2. First admin (one-time, SQL editor, as the project owner):
+   `insert into public.staff_members (user_id, role, granted_by) select id, 'admin', id from auth.users where email = '<owner email>' and email_confirmed_at is not null;`.
+   Never put a user ID in the repository. To revoke an admin:
+   `update public.staff_members set is_active = false, revoked_at = now() where user_id = ...`.
+
 ## Not implemented yet
 
-- Persistent product, inventory, order, customer, and admin data.
-- Admin sign-in, roles, authorization, and protected admin routes.
-- Live checkout or payment processing.
-- Supabase Storage, Realtime, and Edge Functions. These were discussed as
-  possible future features but were not set up.
+- Payment processing (intentionally not connected), delivery fees and taxes.
+- Admin catalog management UI, refunds, cancellations, and inventory
+  adjustments (only the shipped action exists).
+- Supabase Storage and Realtime.
 - Production hosting environment variables/deployment verification. The local
   `.env.local` does not configure a deployed frontend; verify the hosting
   provider's public Supabase URL and publishable-key variables separately

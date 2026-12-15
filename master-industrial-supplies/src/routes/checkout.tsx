@@ -3,11 +3,11 @@ import { CheckoutPage } from "@/features/store/CheckoutPage";
 export const Route = createFileRoute("/checkout")({
   head: () => ({
     meta: [
-      { title: "Demo Checkout | MIS" },
+      { title: "Checkout | MIS" },
       {
         name: "description",
         content:
-          "Preview delivery details and review a demo order. No actual order or payment is submitted.",
+          "Enter delivery details and place your order. No online payment is taken; our team confirms delivery.",
       },
     ],
   }),

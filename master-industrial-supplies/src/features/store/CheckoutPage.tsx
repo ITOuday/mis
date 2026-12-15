@@ -1,7 +1,65 @@
-import { useState, type FormEvent } from "react";
+import { useContext, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, LockKeyhole } from "lucide-react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { AuthContext } from "@/features/auth/context";
+import {
+  OrderError,
+  placeOrder,
+  requestConfirmationEmail,
+  type EmailRequestStatus,
+  type OrderContact,
+  type PlacedOrder,
+} from "@/features/orders/service";
+import { catalogSource } from "./catalog";
 import { useCartProducts, OrderSummary } from "./CartPage";
 import { StoreShell, Empty, button, input, panel, Money, useText } from "./ui";
+
+/** Server calls used by checkout; injectable for tests. */
+export type CheckoutApi = {
+  placeOrder: (input: Parameters<typeof placeOrder>[1]) => Promise<PlacedOrder>;
+  requestConfirmationEmail: (orderId: string) => Promise<EmailRequestStatus>;
+};
+const supabaseCheckoutApi = (client: SupabaseClient): CheckoutApi => ({
+  placeOrder: (input) => placeOrder(client, input),
+  requestConfirmationEmail: (orderId) =>
+    requestConfirmationEmail(client, orderId),
+});
+
+// One idempotency key per checkout attempt, kept for the browser tab so a retry after a
+// network failure or reload reuses it and cannot create a second order. A changed cart or
+// contact details start a new attempt.
+const attemptStorageKey = "mis-checkout-attempt";
+function idempotencyKeyFor(fingerprint: string) {
+  try {
+    const stored = JSON.parse(
+      sessionStorage.getItem(attemptStorageKey) ?? "null",
+    ) as {
+      fingerprint?: string;
+      key?: string;
+    } | null;
+    if (stored?.fingerprint === fingerprint && stored.key) return stored.key;
+  } catch {
+    /* Start a new attempt. */
+  }
+  const key = crypto.randomUUID();
+  try {
+    sessionStorage.setItem(
+      attemptStorageKey,
+      JSON.stringify({ fingerprint, key }),
+    );
+  } catch {
+    /* Storage is optional; the key still protects in-tab retries. */
+  }
+  return key;
+}
+function forgetAttempt() {
+  try {
+    sessionStorage.removeItem(attemptStorageKey);
+  } catch {
+    /* ignore */
+  }
+}
 
 type CheckoutDraft = {
   name: string;
@@ -12,13 +70,19 @@ type CheckoutDraft = {
   address: string;
   notes: string;
 };
-// A future orders API should accept this payload and product IDs/quantities, then
-// validate stock and recalculate all prices on the server. No customer data is persisted.
+// In live mode, public.place_order() receives variant IDs/quantities and the contact details,
+// then validates stock and recalculates all prices on the server.
 export type OrderDraft = {
   customer: CheckoutDraft;
   items: { productId: string; quantity: number }[];
 };
-export function CheckoutPage() {
+export function CheckoutPage({
+  live = catalogSource === "live",
+  api,
+}: {
+  live?: boolean;
+  api?: CheckoutApi;
+} = {}) {
   const {
     lang,
     ready,
@@ -29,14 +93,26 @@ export function CheckoutPage() {
     invalid,
     subtotal,
     cart,
+    clear,
   } = useCartProducts();
   const text = useText();
+  const auth = useContext(AuthContext);
+  const queryClient = useQueryClient();
+  const user = auth?.user ?? null;
+  const orderApi =
+    api ?? (auth?.client ? supabaseCheckoutApi(auth.client) : null);
   const [step, setStep] = useState<"details" | "review" | "done">("details");
+  const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState<OrderError | null>(null);
+  const [placed, setPlaced] = useState<PlacedOrder | null>(null);
+  const [emailStatus, setEmailStatus] = useState<
+    EmailRequestStatus | "sending" | null
+  >(null);
   const [customer, setCustomer] = useState<CheckoutDraft>({
-    name: "",
-    email: "",
+    name: String(user?.user_metadata?.["full_name"] ?? ""),
+    email: user?.email ?? "",
     phone: "",
-    company: "",
+    company: String(user?.user_metadata?.["company"] ?? ""),
     city: "Tripoli",
     address: "",
     notes: "",
@@ -60,6 +136,96 @@ export function CheckoutPage() {
     setStep("review");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+  async function sendEmail(orderId: string) {
+    if (!orderApi) return;
+    setEmailStatus("sending");
+    setEmailStatus(await orderApi.requestConfirmationEmail(orderId));
+  }
+  async function submitOrder() {
+    if (!orderApi || !snapshot || placing) return;
+    const contact: OrderContact = { ...snapshot.customer, locale: lang };
+    const items = lines.map((l) => ({
+      variantId: l.product.variantId ?? "",
+      quantity: l.quantity,
+    }));
+    const key = idempotencyKeyFor(JSON.stringify({ items, contact }));
+    setPlacing(true);
+    setOrderError(null);
+    try {
+      const order = await orderApi.placeOrder({
+        items,
+        contact,
+        idempotencyKey: key,
+      });
+      // The order is committed: clear the cart and the attempt, then request the email.
+      forgetAttempt();
+      clear();
+      setPlaced(order);
+      setStep("done");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-orders"] });
+      await sendEmail(order.order_id);
+    } catch (error) {
+      const failure =
+        error instanceof OrderError ? error : new OrderError("unknown");
+      setOrderError(failure);
+      if (
+        failure.code === "insufficient_stock" ||
+        failure.code === "product_unavailable" ||
+        failure.code === "below_min_order_qty"
+      ) {
+        forgetAttempt();
+        void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      }
+    } finally {
+      setPlacing(false);
+    }
+  }
+  const errorText = (error: OrderError) => {
+    switch (error.code) {
+      case "insufficient_stock":
+        return text(
+          `Not enough stock for ${error.detail ?? "an item"}. Your cart was not ordered; please update it.`,
+          `لا يوجد مخزون كافٍ للمنتج ${error.detail ?? ""}. لم يتم إرسال الطلب؛ يرجى تحديث السلة.`,
+        );
+      case "product_unavailable":
+        return text(
+          "A product in your cart is no longer available. Please update your cart.",
+          "أحد المنتجات في السلة لم يعد متوفراً. يرجى تحديث السلة.",
+        );
+      case "below_min_order_qty":
+        return text(
+          `The quantity for ${error.detail ?? "an item"} is below its minimum order.`,
+          `كمية المنتج ${error.detail ?? ""} أقل من الحد الأدنى للطلب.`,
+        );
+      case "invalid_contact":
+        return text(
+          `Please check your ${error.detail ?? "details"}.`,
+          "يرجى مراجعة بيانات التواصل.",
+        );
+      case "email_not_verified":
+        return text(
+          "Please verify your email address before ordering.",
+          "يرجى تأكيد بريدك الإلكتروني قبل الطلب.",
+        );
+      case "not_authenticated":
+        return text(
+          "Your session has ended. Please sign in again.",
+          "انتهت الجلسة. يرجى تسجيل الدخول مجدداً.",
+        );
+      case "network":
+        return text(
+          "We couldn't reach the server. Your order may not have been placed; retrying is safe and will not create a duplicate.",
+          "تعذر الاتصال بالخادم. إعادة المحاولة آمنة ولن تنشئ طلباً مكرراً.",
+        );
+      default:
+        return text(
+          "Something went wrong while placing your order. Retrying is safe and will not create a duplicate.",
+          "حدث خطأ أثناء إرسال الطلب. إعادة المحاولة آمنة ولن تنشئ طلباً مكرراً.",
+        );
+    }
+  };
   const fields = [
     ["name", text("Full name", "الاسم الكامل"), "text", true],
     ["email", text("Email address", "البريد الإلكتروني"), "email", true],
@@ -72,12 +238,117 @@ export function CheckoutPage() {
       trail={text("Checkout", "إتمام الطلب")}
     >
       <p className="mb-6 border-s-4 border-primary bg-accent p-4 text-sm">
-        {text(
-          "Demo checkout — do not enter sensitive information. Nothing is sent to a server and no payment is taken.",
-          "إتمام طلب تجريبي — لا تدخل معلومات حساسة. لا يتم إرسال أي بيانات إلى خادم أو تحصيل أي دفعات.",
-        )}
+        {live
+          ? text(
+              "No online payment is taken. After you place the order, our team contacts you to confirm delivery and final pricing.",
+              "لا يتم تحصيل أي دفعة عبر الإنترنت. بعد إرسال الطلب سيتواصل فريقنا معك لتأكيد التوصيل والسعر النهائي.",
+            )
+          : text(
+              "Demo checkout — do not enter sensitive information. Nothing is sent to a server and no payment is taken.",
+              "إتمام طلب تجريبي — لا تدخل معلومات حساسة. لا يتم إرسال أي بيانات إلى خادم أو تحصيل أي دفعات.",
+            )}
       </p>
-      {step === "done" ? (
+      {live && step === "done" && placed ? (
+        <div className={`${panel} mx-auto max-w-2xl text-center`}>
+          <CheckCircle2 size={56} className="mx-auto text-primary" />
+          <h2 className="mt-6 font-display text-3xl font-bold">
+            {text("Order received", "تم استلام طلبك")}
+          </h2>
+          <p className="mt-4 text-lg">
+            {text("Order number", "رقم الطلب")}:{" "}
+            <strong data-testid="order-number">{placed.order_number}</strong>
+          </p>
+          <p className="mt-2">
+            {text("Products subtotal", "إجمالي المنتجات")}:{" "}
+            <Money value={placed.total_lyd} />
+          </p>
+          <p className="my-5 text-muted-foreground">
+            {text(
+              "No payment has been taken. Our team will contact you to confirm availability, delivery and final pricing.",
+              "لم يتم تحصيل أي دفعة. سيتواصل فريقنا معك لتأكيد التوفر والتوصيل والسعر النهائي.",
+            )}
+          </p>
+          <p role="status" className="mb-5 text-sm">
+            {emailStatus === "sending" || emailStatus === "in_progress"
+              ? text(
+                  "Sending your confirmation email…",
+                  "جارٍ إرسال بريد التأكيد…",
+                )
+              : emailStatus === "sent" || emailStatus === "already_sent"
+                ? text(
+                    `A confirmation email was sent to ${user?.email ?? "your account email"}.`,
+                    `تم إرسال بريد التأكيد إلى ${user?.email ?? "بريد حسابك"}.`,
+                  )
+                : emailStatus === "not_configured"
+                  ? text(
+                      "Your order is saved. Email confirmations are not enabled yet; you can see the order in your account.",
+                      "تم حفظ طلبك. رسائل التأكيد غير مفعّلة بعد؛ يمكنك رؤية الطلب في حسابك.",
+                    )
+                  : emailStatus
+                    ? text(
+                        "Your order is saved, but we couldn't send the confirmation email.",
+                        "تم حفظ طلبك، لكن تعذر إرسال بريد التأكيد.",
+                      )
+                    : null}
+          </p>
+          {(emailStatus === "failed" || emailStatus === "error") && (
+            <button
+              className={`${button} mb-5`}
+              onClick={() => void sendEmail(placed.order_id)}
+            >
+              {text("Retry confirmation email", "إعادة إرسال بريد التأكيد")}
+            </button>
+          )}
+          <div>
+            <a href="/account" className={button}>
+              {text("View my orders", "عرض طلباتي")}
+            </a>
+            <a href="/shop" className="ms-5 underline">
+              {text("Continue shopping", "متابعة التسوق")}
+            </a>
+          </div>
+        </div>
+      ) : live && (!auth || auth.loading) ? (
+        <p role="status">
+          {text("Checking your account…", "جارٍ التحقق من حسابك…")}
+        </p>
+      ) : live && !orderApi ? (
+        <div role="alert" className={panel}>
+          {text(
+            "Ordering is temporarily unavailable. Please contact us.",
+            "الطلب غير متاح مؤقتاً. يرجى التواصل معنا.",
+          )}
+        </div>
+      ) : live && !user ? (
+        <div className={`${panel} mx-auto max-w-2xl text-center`}>
+          <LockKeyhole size={40} className="mx-auto text-primary" />
+          <h2 className="mt-4 font-display text-2xl font-bold">
+            {text("Sign in to place your order", "سجّل الدخول لإرسال طلبك")}
+          </h2>
+          <p className="my-4 text-muted-foreground">
+            {text(
+              "Orders are linked to your professional account so you can follow them and receive confirmations.",
+              "ترتبط الطلبات بحسابك المهني لتتمكن من متابعتها واستلام التأكيدات.",
+            )}
+          </p>
+          <a className={button} href="/account?mode=signin&redirect=/checkout">
+            {text("Sign in", "تسجيل الدخول")}
+          </a>
+          <a
+            className="ms-5 underline"
+            href="/account?mode=register&redirect=/checkout"
+          >
+            {text("Create an account", "إنشاء حساب")}
+          </a>
+        </div>
+      ) : live && user && !user.email_confirmed_at ? (
+        <div role="alert" className={panel}>
+          {text(
+            "Please verify your email address before ordering. Check your inbox for the confirmation link.",
+            "يرجى تأكيد بريدك الإلكتروني قبل الطلب. تحقق من صندوق الوارد.",
+          )}
+        </div>
+      ) : step === "done" ? (
         <div className={`${panel} mx-auto max-w-2xl text-center`}>
           <CheckCircle2 size={56} className="mx-auto text-primary" />
           <h2 className="mt-6 font-display text-3xl font-bold">
@@ -148,7 +419,10 @@ export function CheckoutPage() {
                 step === "review" ? "text-primary" : "text-muted-foreground"
               }
             >
-              02 · {text("Review demo order", "مراجعة الطلب التجريبي")}
+              02 ·{" "}
+              {live
+                ? text("Review and place order", "المراجعة وإرسال الطلب")
+                : text("Review demo order", "مراجعة الطلب التجريبي")}
             </li>
           </ol>
           <div className="grid items-start gap-8 lg:grid-cols-[1fr_360px]">
@@ -247,14 +521,21 @@ export function CheckoutPage() {
                     {text("Payment is not enabled", "الدفع غير مفعّل")}
                   </p>
                   <p className="mt-2 text-muted-foreground">
-                    {text(
-                      "Payment and delivery options will be provided by the future backend. No card information is requested.",
-                      "ستُقدَّم خيارات الدفع والتوصيل من النظام لاحقاً. لا نطلب بيانات بطاقات.",
-                    )}
+                    {live
+                      ? text(
+                          "No card information is requested. Payment and delivery are arranged with our team after you order.",
+                          "لا نطلب بيانات بطاقات. يتم ترتيب الدفع والتوصيل مع فريقنا بعد الطلب.",
+                        )
+                      : text(
+                          "Payment and delivery options will be provided by the future backend. No card information is requested.",
+                          "ستُقدَّم خيارات الدفع والتوصيل من النظام لاحقاً. لا نطلب بيانات بطاقات.",
+                        )}
                   </p>
                 </div>
                 <button className={button}>
-                  {text("Review demo order", "مراجعة الطلب التجريبي")}
+                  {live
+                    ? text("Review order", "مراجعة الطلب")
+                    : text("Review demo order", "مراجعة الطلب التجريبي")}
                 </button>
               </form>
             ) : (
@@ -312,23 +593,62 @@ export function CheckoutPage() {
                     checked={confirmed}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />
-                  {text(
-                    "I understand this is a demo and no actual order will be placed.",
-                    "أفهم أن هذه تجربة ولن يتم إرسال طلب حقيقي.",
-                  )}
+                  {live
+                    ? text(
+                        "I confirm this order. No payment is taken online; the team will contact me about delivery.",
+                        "أؤكد هذا الطلب. لا يتم الدفع عبر الإنترنت؛ سيتواصل الفريق معي بشأن التوصيل.",
+                      )
+                    : text(
+                        "I understand this is a demo and no actual order will be placed.",
+                        "أفهم أن هذه تجربة ولن يتم إرسال طلب حقيقي.",
+                      )}
                 </label>
-                <button
-                  disabled={!confirmed}
-                  onClick={() => {
-                    if (confirmed) {
-                      setStep("done");
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }
-                  }}
-                  className={button}
-                >
-                  {text("Complete demo preview", "إكمال المعاينة التجريبية")}
-                </button>
+                {live && orderError && (
+                  <div
+                    role="alert"
+                    className="border border-destructive p-4 text-sm text-destructive"
+                  >
+                    <p>{errorText(orderError)}</p>
+                    {[
+                      "insufficient_stock",
+                      "product_unavailable",
+                      "below_min_order_qty",
+                    ].includes(orderError.code) && (
+                      <a href="/cart" className="mt-2 inline-block underline">
+                        {text("Return to cart", "العودة للسلة")}
+                      </a>
+                    )}
+                  </div>
+                )}
+                {live ? (
+                  <button
+                    disabled={!confirmed || placing}
+                    onClick={() => void submitOrder()}
+                    className={button}
+                  >
+                    {placing
+                      ? text("Placing order…", "جارٍ إرسال الطلب…")
+                      : orderError
+                        ? text(
+                            "Retry placing order",
+                            "إعادة محاولة إرسال الطلب",
+                          )
+                        : text("Place order", "إرسال الطلب")}
+                  </button>
+                ) : (
+                  <button
+                    disabled={!confirmed}
+                    onClick={() => {
+                      if (confirmed) {
+                        setStep("done");
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }
+                    }}
+                    className={button}
+                  >
+                    {text("Complete demo preview", "إكمال المعاينة التجريبية")}
+                  </button>
+                )}
               </section>
             )}
             <OrderSummary subtotal={subtotal} />

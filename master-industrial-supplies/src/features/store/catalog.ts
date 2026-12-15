@@ -1,18 +1,36 @@
+import { supabase } from "@/features/auth/client";
+import { createSupabaseCatalog } from "./supabaseCatalog";
 import { T } from "./translations";
 
 export type Lang = "en" | "ar";
 export type Localized = Record<Lang, string>;
+export type StockBand = "in_stock" | "low_stock" | "out_of_stock";
 export type Product = {
+  /** URL id: the product slug. */
   id: string;
+  /** Variant ordered at checkout. Null for demo fixtures, which cannot be ordered. */
+  variantId: string | null;
+  source: "live" | "demo";
   sku: string;
   name: Localized;
   category: number;
   subcategory: number;
   price: number;
-  stock: number;
+  /** Public availability band. The live catalog never exposes exact stock. */
+  availability: StockBand;
+  /** Exact units, known only for demo fixtures. */
+  stockCount: number | null;
+  /** Cart quantity bounds. The server re-checks stock and minimums at checkout. */
+  minQuantity: number;
+  maxQuantity: number;
   brand: string;
-  specs: Record<string, Localized>;
+  specs: Array<{ label: Localized; value: Localized }>;
 };
+export const isAvailable = (p: Pick<Product, "availability">) =>
+  p.availability !== "out_of_stock";
+export function bandFor(stock: number): StockBand {
+  return stock <= 0 ? "out_of_stock" : stock <= 10 ? "low_stock" : "in_stock";
+}
 export type CatalogQuery = {
   q?: string;
   category?: number;
@@ -214,20 +232,31 @@ export const products: Product[] = [
   ];
   return {
     id,
+    variantId: null,
+    source: "demo" as const,
     name: { en, ar },
     category,
     subcategory,
     price,
-    stock,
+    availability: bandFor(stock),
+    stockCount: stock,
+    minQuantity: 1,
+    maxQuantity: stock,
     brand,
     sku: `MIS-${String(index + 1).padStart(4, "0")}`,
-    specs: {
-      supply: {
-        en: "Professional / industrial use",
-        ar: "للاستخدام المهني والصناعي",
+    specs: [
+      {
+        label: { en: "Application", ar: "الاستخدام" },
+        value: {
+          en: "Professional / industrial use",
+          ar: "للاستخدام المهني والصناعي",
+        },
       },
-      condition: { en: "New", ar: "جديد" },
-    },
+      {
+        label: { en: "Condition", ar: "الحالة" },
+        value: { en: "New", ar: "جديد" },
+      },
+    ],
   };
 });
 
@@ -241,7 +270,7 @@ export function filterProducts(
       (query.category === undefined || p.category === query.category) &&
       (query.subcategory === undefined ||
         p.subcategory === query.subcategory) &&
-      (!query.inStock || p.stock > 0) &&
+      (!query.inStock || isAvailable(p)) &&
       (!q ||
         [
           p.name.en,
@@ -257,13 +286,35 @@ export function filterProducts(
   return result;
 }
 
-// Replace this adapter with HTTP calls when a backend is available. UI code consumes
-// the service interface, never the fixture array. Prices/stock must be revalidated server-side.
+// UI code consumes the service interface, never the fixture array. Prices and stock are
+// always re-validated server-side by public.place_order().
 export interface CatalogService {
   list(query: CatalogQuery): Promise<Product[]>;
   get(id: string): Promise<Product | null>;
 }
-export const catalogService: CatalogService = {
+export const fixtureCatalogService: CatalogService = {
   list: async (query) => filterProducts(products, query),
   get: async (id) => products.find((p) => p.id === id) ?? null,
 };
+
+export const emptyCatalogService: CatalogService = {
+  list: async () => [],
+  get: async () => null,
+};
+
+/**
+ * Where the storefront catalog comes from: the live Supabase catalog when the client is
+ * configured; the demo fixtures only in local development; otherwise an empty catalog
+ * (production never shows sample products as if they were real).
+ */
+export const catalogSource: "live" | "demo" | "none" = supabase
+  ? "live"
+  : import.meta.env.DEV
+    ? "demo"
+    : "none";
+
+export const catalogService: CatalogService = supabase
+  ? createSupabaseCatalog(supabase, filterProducts)
+  : catalogSource === "demo"
+    ? fixtureCatalogService
+    : emptyCatalogService;

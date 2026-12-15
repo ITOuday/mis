@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { catalogService } from "./catalog";
+import { catalogService, catalogSource, isAvailable } from "./catalog";
 import { useStore } from "./state";
 import { StoreShell, Empty, Money, icons, button, panel, useText } from "./ui";
 
@@ -17,7 +17,12 @@ export function useCartProducts() {
   const unavailable = !!query.data && lines.length !== store.cart.length;
   const invalid =
     unavailable ||
-    lines.some((l) => l.quantity > l.product.stock || !l.product.stock);
+    lines.some(
+      (l) =>
+        !isAvailable(l.product) ||
+        l.quantity > l.product.maxQuantity ||
+        l.quantity < l.product.minQuantity,
+    );
   return {
     ...query,
     ...store,
@@ -59,10 +64,15 @@ export function OrderSummary({
         </div>
       </dl>
       <p className="my-5 text-xs leading-relaxed text-muted-foreground">
-        {text(
-          "Demo prices only. No payment is collected and no actual order is submitted.",
-          "الأسعار تجريبية فقط. لا يتم تحصيل دفعات أو إرسال طلب حقيقي.",
-        )}
+        {catalogSource === "live"
+          ? text(
+              "No online payment. Prices and stock are confirmed when you place the order; our team contacts you about delivery.",
+              "لا دفع عبر الإنترنت. يتم تأكيد الأسعار والمخزون عند إرسال الطلب، وسيتواصل فريقنا معك بشأن التوصيل.",
+            )
+          : text(
+              "Demo prices only. No payment is collected and no actual order is submitted.",
+              "الأسعار تجريبية فقط. لا يتم تحصيل دفعات أو إرسال طلب حقيقي.",
+            )}
       </p>
       {children}
     </aside>
@@ -167,24 +177,36 @@ export function CartPage() {
                         {p.sku}
                       </p>
                       <Money value={p.price} />
-                      {quantity > p.stock && (
+                      {!isAvailable(p) ? (
                         <p className="mt-1 text-xs text-destructive">
-                          {text("Available", "المتوفر")}: {p.stock}
+                          {text("Out of stock", "غير متوفر")}
                         </p>
-                      )}
+                      ) : quantity > p.maxQuantity ? (
+                        <p className="mt-1 text-xs text-destructive">
+                          {text("Available", "المتوفر")}: {p.maxQuantity}
+                        </p>
+                      ) : quantity < p.minQuantity ? (
+                        <p className="mt-1 text-xs text-destructive">
+                          {text("Minimum order", "الحد الأدنى للطلب")}:{" "}
+                          {p.minQuantity}
+                        </p>
+                      ) : null}
                     </div>
                     <label className="text-xs">
                       {text("Quantity", "الكمية")}
                       <input
                         aria-label={`${text("Quantity", "الكمية")}: ${p.name[lang]}`}
                         type="number"
-                        min={1}
-                        max={p.stock}
+                        min={p.minQuantity}
+                        max={Math.max(1, p.maxQuantity)}
                         value={quantity}
                         onChange={(e) => {
                           const n = Number(e.target.value);
                           if (Number.isInteger(n) && n > 0)
-                            update(p.id, Math.min(p.stock || 1, n));
+                            update(
+                              p.id,
+                              Math.min(Math.max(1, p.maxQuantity), n),
+                            );
                         }}
                         className="mt-1 block w-20 border bg-background p-2 text-sm"
                       />

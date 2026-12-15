@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Minus, Plus, Truck, ShieldCheck, ShoppingCart } from "lucide-react";
-import { catalogService } from "./catalog";
+import { catalogService, isAvailable } from "./catalog";
 import { useStore } from "./state";
 import { T } from "./translations";
 import {
@@ -12,13 +12,14 @@ import {
   button,
   panel,
   ProductCard,
+  availabilityLabel,
   useText,
 } from "./ui";
 
 export function ProductPage({ id }: { id: string }) {
   const { lang, add } = useStore();
   const text = useText();
-  const [quantity, setQuantity] = useState(1);
+  const [chosen, setQuantity] = useState<number | null>(null);
   const {
     data: p,
     isPending,
@@ -63,6 +64,13 @@ export function ProductPage({ id }: { id: string }) {
       </StoreShell>
     );
   const Icon = icons[p.category]!;
+  const demo = p.source === "demo";
+  const available = isAvailable(p);
+  const max = Math.max(p.minQuantity, Math.min(999, p.maxQuantity));
+  const quantity = Math.min(
+    max,
+    Math.max(p.minQuantity, chosen ?? p.minQuantity),
+  );
   return (
     <StoreShell title={p.name[lang]} trail={p.sku}>
       <a
@@ -76,7 +84,9 @@ export function ProductPage({ id }: { id: string }) {
         <div className="relative flex min-h-80 items-center justify-center border bg-muted">
           <Icon size={160} strokeWidth={0.8} className="text-secondary/60" />
           <span className="absolute bottom-4 text-xs text-muted-foreground">
-            {text("Illustration · Demo product", "رسم توضيحي · منتج تجريبي")}
+            {demo
+              ? text("Illustration · Demo product", "رسم توضيحي · منتج تجريبي")
+              : text("Illustration", "رسم توضيحي")}
           </span>
         </div>
         <div className={panel}>
@@ -90,25 +100,34 @@ export function ProductPage({ id }: { id: string }) {
             <Money value={p.price} />
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {text(
-              "Sample unit price. Final taxes and delivery require a live quote.",
-              "سعر توضيحي للوحدة. الضرائب والتوصيل النهائيان يتطلبان عرض سعر فعلياً.",
-            )}
+            {demo
+              ? text(
+                  "Sample unit price. Final taxes and delivery require a live quote.",
+                  "سعر توضيحي للوحدة. الضرائب والتوصيل النهائيان يتطلبان عرض سعر فعلياً.",
+                )
+              : text(
+                  "Unit price in LYD. Delivery and taxes are confirmed with your order.",
+                  "سعر الوحدة بالدينار الليبي. يتم تأكيد التوصيل والضرائب مع طلبك.",
+                )}
           </p>
           <p
-            className={`my-6 text-sm font-semibold ${p.stock ? "text-foreground" : "text-destructive"}`}
+            className={`my-6 text-sm font-semibold ${available ? "text-foreground" : "text-destructive"}`}
           >
-            {p.stock
-              ? `${text("In stock", "متوفر")} · ${p.stock} ${text("available", "قطعة")}`
-              : text("Currently out of stock", "غير متوفر حالياً")}
+            {availabilityLabel(p, text)}
+            {available && p.stockCount !== null
+              ? ` · ${p.stockCount} ${text("available", "قطعة")}`
+              : ""}
+            {p.minQuantity > 1
+              ? ` · ${text("Minimum order", "الحد الأدنى للطلب")}: ${p.minQuantity}`
+              : ""}
           </p>
           <div className="flex flex-wrap items-stretch gap-3">
             <div className="flex items-center border">
               <button
                 aria-label={text("Decrease quantity", "تقليل الكمية")}
                 className="p-3 disabled:opacity-30"
-                disabled={quantity <= 1}
-                onClick={() => setQuantity((q) => q - 1)}
+                disabled={quantity <= p.minQuantity}
+                onClick={() => setQuantity(quantity - 1)}
               >
                 <Minus size={16} />
               </button>
@@ -116,30 +135,25 @@ export function ProductPage({ id }: { id: string }) {
                 aria-label={text("Quantity", "الكمية")}
                 className="w-14 bg-transparent text-center"
                 type="number"
-                min={1}
-                max={p.stock || 1}
+                min={p.minQuantity}
+                max={max}
                 value={quantity}
                 onChange={(e) =>
-                  setQuantity(
-                    Math.min(
-                      p.stock || 1,
-                      Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                    ),
-                  )
+                  setQuantity(Math.floor(Number(e.target.value) || 1))
                 }
               />
               <button
                 aria-label={text("Increase quantity", "زيادة الكمية")}
-                disabled={quantity >= p.stock}
+                disabled={!available || quantity >= max}
                 className="p-3 disabled:opacity-30"
-                onClick={() => setQuantity((q) => q + 1)}
+                onClick={() => setQuantity(quantity + 1)}
               >
                 <Plus size={16} />
               </button>
             </div>
             <button
               className={button}
-              disabled={!p.stock}
+              disabled={!available}
               onClick={() => add(p, quantity)}
             >
               <ShoppingCart size={18} />
@@ -174,8 +188,8 @@ export function ProductPage({ id }: { id: string }) {
           </h2>
           <p className="leading-relaxed text-muted-foreground">
             {text(
-              `${p.name.en} from ${p.brand}, part of our ${T.en.catList[p.category]} range. Review the reference and specifications before purchase. This catalog uses illustrative product data; confirm suitability with your supplier.`,
-              `${p.name.ar} من ${p.brand} ضمن مجموعة ${T.ar.catList[p.category]}. راجع المرجع والمواصفات قبل الشراء. بيانات هذا الكتالوج توضيحية؛ تأكد من ملاءمة المنتج مع المورّد.`,
+              `${p.name.en}${p.brand ? ` from ${p.brand}` : ""}, part of our ${T.en.catList[p.category]} range. Review the reference and specifications before purchase.${demo ? " This catalog uses illustrative product data; confirm suitability with your supplier." : ""}`,
+              `${p.name.ar}${p.brand ? ` من ${p.brand}` : ""} ضمن مجموعة ${T.ar.catList[p.category]}. راجع المرجع والمواصفات قبل الشراء.${demo ? " بيانات هذا الكتالوج توضيحية؛ تأكد من ملاءمة المنتج مع المورّد." : ""}`,
             )}
           </p>
         </div>
@@ -186,9 +200,8 @@ export function ProductPage({ id }: { id: string }) {
           <dl className="divide-y border bg-card">
             {[
               [text("Reference", "المرجع"), p.sku],
-              [text("Brand", "العلامة"), p.brand],
-              [text("Application", "الاستخدام"), p.specs["supply"]![lang]],
-              [text("Condition", "الحالة"), p.specs["condition"]![lang]],
+              ...(p.brand ? [[text("Brand", "العلامة"), p.brand]] : []),
+              ...p.specs.map((spec) => [spec.label[lang], spec.value[lang]]),
             ].map(([key, value]) => (
               <div
                 key={key}

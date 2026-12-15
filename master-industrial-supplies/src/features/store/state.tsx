@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Lang, Product } from "./catalog";
+import { isAvailable, type Lang, type Product } from "./catalog";
 
 export type CartLine = { productId: string; quantity: number };
 export function parseCart(value: string | null): CartLine[] {
@@ -84,7 +84,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [notice]);
   function add(product: Product, quantity = 1) {
-    if (!product.stock || !Number.isInteger(quantity) || quantity < 1) return;
+    if (!isAvailable(product) || !Number.isInteger(quantity) || quantity < 1)
+      return;
+    const cap = Math.max(1, Math.min(999, product.maxQuantity));
     setCart((lines) => {
       const existing = lines.find((l) => l.productId === product.id);
       return existing
@@ -92,7 +94,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             l.productId === product.id
               ? {
                   ...l,
-                  quantity: Math.min(product.stock, l.quantity + quantity),
+                  quantity: Math.min(cap, l.quantity + quantity),
                 }
               : l,
           )
@@ -100,7 +102,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...lines,
             {
               productId: product.id,
-              quantity: Math.min(product.stock, quantity),
+              quantity: Math.min(cap, Math.max(product.minQuantity, quantity)),
             },
           ];
     });

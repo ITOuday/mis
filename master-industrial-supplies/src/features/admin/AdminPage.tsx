@@ -1,353 +1,580 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, LockKeyhole, PackageCheck, Truck } from "lucide-react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useAuth } from "@/features/auth/useAuth";
 import {
-  BarChart3,
-  Bell,
-  Box,
-  ChevronDown,
-  ClipboardList,
-  LayoutDashboard,
-  Menu,
-  MessageSquare,
-  Package,
-  Search,
-  Settings,
-  ShoppingCart,
-  Users,
-  X,
-} from "lucide-react";
+  fetchIsAdmin,
+  getOrderDetail,
+  listAllOrders,
+  shipOrder,
+  type AdminOrderDetail,
+  type AdminOrderRow,
+  type ShipResult,
+} from "@/features/orders/service";
 import { useStore } from "@/features/store/state";
+import {
+  Money,
+  StoreShell,
+  button,
+  input,
+  panel,
+  useText,
+} from "@/features/store/ui";
 
-type NavItem = {
-  id: string;
-  label: { en: string; ar: string };
-  icon: typeof LayoutDashboard;
+// Admin order area. Access is enforced on the server: row level security returns other
+// customers' orders only to active `admin` staff, and public.mark_order_shipped() re-checks
+// the role. The checks below only decide what to render; they grant nothing.
+
+/** Server calls used by the admin area; injectable for tests. */
+export type AdminApi = {
+  isAdmin: (userId: string) => Promise<boolean>;
+  listOrders: () => Promise<AdminOrderRow[]>;
+  getOrder: (id: string) => Promise<AdminOrderDetail | null>;
+  ship: (input: Parameters<typeof shipOrder>[1]) => Promise<ShipResult>;
 };
+const supabaseAdminApi = (client: SupabaseClient): AdminApi => ({
+  isAdmin: (userId) => fetchIsAdmin(client, userId),
+  listOrders: () => listAllOrders(client),
+  getOrder: (id) => getOrderDetail(client, id),
+  ship: (input) => shipOrder(client, input),
+});
 
-const navItems: NavItem[] = [
-  {
-    id: "overview",
-    label: { en: "Overview", ar: "نظرة عامة" },
-    icon: LayoutDashboard,
-  },
-  {
-    id: "orders",
-    label: { en: "Orders", ar: "الطلبات" },
-    icon: ShoppingCart,
-  },
-  {
-    id: "products",
-    label: { en: "Products", ar: "المنتجات" },
-    icon: Package,
-  },
-  {
-    id: "inventory",
-    label: { en: "Inventory", ar: "المخزون" },
-    icon: Box,
-  },
-  {
-    id: "customers",
-    label: { en: "Customers", ar: "العملاء" },
-    icon: Users,
-  },
-  {
-    id: "messages",
-    label: { en: "Messages", ar: "الرسائل" },
-    icon: MessageSquare,
-  },
-  {
-    id: "reports",
-    label: { en: "Reports", ar: "التقارير" },
-    icon: BarChart3,
-  },
-];
+export function AdminPage({ api }: { api?: AdminApi } = {}) {
+  const { client, user, loading } = useAuth();
+  const text = useText();
+  const adminApi = api ?? (client ? supabaseAdminApi(client) : null);
+  const access = useQuery({
+    queryKey: ["admin", "access", user?.id],
+    queryFn: () => adminApi!.isAdmin(user!.id),
+    enabled: !!adminApi && !!user,
+  });
+  const title = text("Order administration", "إدارة الطلبات");
 
-const orders = [
-  { id: "#MIS-1048", customer: "Al-Madar Engineering", total: "2,450 LYD", status: "Processing" },
-  { id: "#MIS-1047", customer: "Tripoli Industrial Co.", total: "1,180 LYD", status: "Shipped" },
-  { id: "#MIS-1046", customer: "Libya Safety Services", total: "890 LYD", status: "Delivered" },
-  { id: "#MIS-1045", customer: "Northport Workshop", total: "3,210 LYD", status: "Pending" },
-];
-
-export function AdminPage() {
-  const { lang, setLang } = useStore();
-  const [active, setActive] = useState("overview");
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const rtl = lang === "ar";
-  const text = (en: string, ar: string) => (rtl ? ar : en);
-
-  const activeLabel =
-    navItems.find((item) => item.id === active)?.label[lang] ?? text("Overview", "نظرة عامة");
-
-  return (
-    <div dir={rtl ? "rtl" : "ltr"} className="min-h-screen bg-[#f4f5f2] text-foreground">
-      {mobileOpen && (
-        <button
-          aria-label={text("Close navigation", "إغلاق التنقل")}
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
-
-      <aside
-        className={`fixed inset-y-0 z-50 flex w-64 flex-col bg-secondary text-secondary-foreground transition-transform lg:translate-x-0 ${
-          rtl
-            ? mobileOpen
-              ? "translate-x-0"
-              : "translate-x-full"
-            : mobileOpen
-              ? "translate-x-0"
-              : "-translate-x-full"
-        } ${rtl ? "right-0" : "left-0"}`}
-      >
-        <div className="flex h-20 items-center gap-3 border-b border-secondary-foreground/10 px-5">
-          <div className="flex h-10 w-10 items-center justify-center bg-primary font-display text-sm font-bold text-primary-foreground">
-            M/S
-          </div>
-          <div>
-            <p className="font-display text-sm font-bold">MIS</p>
-            <p className="text-xs text-secondary-foreground/60">
-              {text("Administration", "الإدارة")}
-            </p>
-          </div>
-          <button
-            className="ms-auto lg:hidden"
-            aria-label={text("Close navigation", "إغلاق التنقل")}
-            onClick={() => setMobileOpen(false)}
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-1 p-3" aria-label={text("Admin navigation", "تنقل الإدارة")}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const selected = item.id === active;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActive(item.id);
-                  setMobileOpen(false);
-                }}
-                className={`flex w-full items-center gap-3 px-3 py-3 text-sm transition-colors ${
-                  selected
-                    ? "bg-primary text-primary-foreground"
-                    : "text-secondary-foreground/70 hover:bg-secondary-foreground/10 hover:text-secondary-foreground"
-                }`}
-              >
-                <Icon className="h-5 w-5" strokeWidth={1.7} />
-                {item.label[lang]}
-              </button>
-            );
-          })}
-        </nav>
-
-        <button
-          type="button"
-          className="flex items-center gap-3 border-t border-secondary-foreground/10 px-6 py-5 text-sm text-secondary-foreground/70 hover:text-secondary-foreground"
-        >
-          <Settings className="h-5 w-5" strokeWidth={1.7} />
-          {text("Settings", "الإعدادات")}
-        </button>
-      </aside>
-
-      <div className={rtl ? "lg:mr-64" : "lg:ml-64"}>
-        <header className="sticky top-0 z-30 flex h-20 items-center gap-3 border-b bg-card px-4 md:px-7">
-          <button
-            type="button"
-            className="flex h-10 w-10 items-center justify-center border lg:hidden"
-            aria-label={text("Open navigation", "فتح التنقل")}
-            onClick={() => setMobileOpen(true)}
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="relative max-w-md flex-1">
-            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              className="h-10 w-full border bg-background ps-10 pe-3 text-sm outline-none focus:border-primary"
-              placeholder={text("Search administration…", "البحث في الإدارة…")}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setLang(lang === "en" ? "ar" : "en")}
-            className="hidden h-10 items-center gap-2 border px-3 text-sm sm:flex"
-          >
-            {lang === "en" ? "العربية" : "English"}
-            <ChevronDown className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            aria-label={text("Notifications", "الإشعارات")}
-            className="relative flex h-10 w-10 items-center justify-center border"
-          >
-            <Bell className="h-5 w-5" />
-            <span className="absolute end-2 top-2 h-2 w-2 rounded-full bg-primary" />
-          </button>
-          <div className="hidden items-center gap-3 sm:flex">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-              MA
-            </div>
-            <div className="hidden xl:block">
-              <p className="text-sm font-semibold">{text("Admin User", "المستخدم الإداري")}</p>
-              <p className="text-xs text-muted-foreground">{text("Administrator", "مدير النظام")}</p>
-            </div>
-          </div>
-        </header>
-
-        <main className="p-4 md:p-7">
-          <div className="mb-6 flex items-end justify-between gap-4">
-            <div>
-              <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-primary">
-                MIS {text("Admin", "الإدارة")}
-              </p>
-              <h1 className="font-display text-3xl font-bold uppercase">{activeLabel}</h1>
-            </div>
-            {active === "overview" && (
-              <button
-                type="button"
-                className="hidden h-10 items-center gap-2 bg-primary px-4 text-sm font-semibold text-primary-foreground sm:flex"
-              >
-                <ClipboardList className="h-4 w-4" />
-                {text("Create report", "إنشاء تقرير")}
-              </button>
-            )}
-          </div>
-
-          {active === "overview" ? (
-            <Overview text={text} />
-          ) : (
-            <SectionPlaceholder
-              title={activeLabel}
-              text={text(
-                "This section is ready for the next implementation phase.",
-                "هذا القسم جاهز لمرحلة التنفيذ التالية.",
-              )}
-            />
-          )}
-        </main>
+  let body: React.ReactNode;
+  if (loading) {
+    body = (
+      <p role="status">
+        {text("Checking your session…", "جارٍ التحقق من جلستك…")}
+      </p>
+    );
+  } else if (!adminApi) {
+    body = (
+      <p role="alert">
+        {text("Administration is unavailable.", "الإدارة غير متاحة حالياً.")}
+      </p>
+    );
+  } else if (!user) {
+    body = (
+      <div className={`${panel} mx-auto max-w-xl text-center`}>
+        <LockKeyhole size={40} className="mx-auto text-primary" />
+        <h2 className="mt-4 font-display text-2xl font-bold">
+          {text("Staff sign-in required", "يلزم تسجيل دخول الموظفين")}
+        </h2>
+        <a className={`${button} mt-5`} href="/account?mode=signin">
+          {text("Sign in", "تسجيل الدخول")}
+        </a>
       </div>
+    );
+  } else if (access.isPending) {
+    body = (
+      <p role="status">
+        {text("Checking access…", "جارٍ التحقق من الصلاحيات…")}
+      </p>
+    );
+  } else if (access.isError || !access.data) {
+    body = (
+      <div role="alert" className={`${panel} mx-auto max-w-xl text-center`}>
+        <LockKeyhole size={40} className="mx-auto text-destructive" />
+        <h2 className="mt-4 font-display text-2xl font-bold">
+          {text("Access denied", "تم رفض الوصول")}
+        </h2>
+        <p className="mt-3 text-muted-foreground">
+          {text(
+            "This area is limited to authorized administrators.",
+            "هذه المنطقة مخصصة للمسؤولين المخولين فقط.",
+          )}
+        </p>
+      </div>
+    );
+  } else {
+    body = <AdminOrders api={adminApi} />;
+  }
+  return (
+    <StoreShell title={title} trail={text("Admin", "الإدارة")}>
+      {body}
+    </StoreShell>
+  );
+}
+
+function AdminOrders({ api }: { api: AdminApi }) {
+  const text = useText();
+  const [selected, setSelected] = useState<string | null>(null);
+  const orders = useQuery({
+    queryKey: ["admin", "orders"],
+    queryFn: () => api.listOrders(),
+  });
+  if (selected)
+    return (
+      <AdminOrderView
+        api={api}
+        id={selected}
+        onBack={() => setSelected(null)}
+      />
+    );
+  if (orders.isPending)
+    return (
+      <p role="status">{text("Loading orders…", "جارٍ تحميل الطلبات…")}</p>
+    );
+  if (orders.isError)
+    return (
+      <div role="alert">
+        <p>{text("Couldn't load orders.", "تعذر تحميل الطلبات.")}</p>
+        <button className={button} onClick={() => void orders.refetch()}>
+          {text("Try again", "حاول مجدداً")}
+        </button>
+      </div>
+    );
+  if (!orders.data.length)
+    return <p>{text("No orders yet.", "لا توجد طلبات بعد.")}</p>;
+  return (
+    <div className="overflow-x-auto border bg-card">
+      <table className="w-full text-sm">
+        <thead className="bg-muted text-start">
+          <tr>
+            <th className="p-3 text-start">{text("Order", "الطلب")}</th>
+            <th className="p-3 text-start">{text("Placed", "التاريخ")}</th>
+            <th className="p-3 text-start">{text("Customer", "العميل")}</th>
+            <th className="p-3 text-start">{text("City", "المدينة")}</th>
+            <th className="p-3 text-start">{text("Status", "الحالة")}</th>
+            <th className="p-3 text-end">{text("Total", "الإجمالي")}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {orders.data.map((order) => (
+            <tr key={order.id}>
+              <td className="p-3">
+                <button
+                  className="font-semibold underline"
+                  onClick={() => setSelected(order.id)}
+                >
+                  {order.order_number}
+                </button>
+              </td>
+              <td className="p-3">
+                {new Date(order.placed_at).toLocaleString()}
+              </td>
+              <td className="p-3">
+                {order.contact_name}
+                {order.company ? ` · ${order.company}` : ""}
+              </td>
+              <td className="p-3">{order.delivery_city}</td>
+              <td className="p-3">
+                <StatusBadge status={order.status} />
+              </td>
+              <td className="p-3 text-end">
+                <Money value={order.total_lyd} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function Overview({
-  text,
+function StatusBadge({ status }: { status: "placed" | "shipped" }) {
+  const text = useText();
+  return (
+    <span
+      className={`border px-2 py-1 text-xs font-bold ${status === "shipped" ? "border-primary text-primary" : ""}`}
+    >
+      {status === "shipped"
+        ? text("Shipped", "تم الشحن")
+        : text("Placed", "جديد")}
+    </span>
+  );
+}
+
+function AdminOrderView({
+  api,
+  id,
+  onBack,
 }: {
-  text: (en: string, ar: string) => string;
+  api: AdminApi;
+  id: string;
+  onBack: () => void;
 }) {
-  const stats = [
-    { label: text("Total revenue", "إجمالي الإيرادات"), value: "48,290 LYD", change: "+12.5%", icon: BarChart3 },
-    { label: text("Orders", "الطلبات"), value: "248", change: "+8.2%", icon: ShoppingCart },
-    { label: text("Customers", "العملاء"), value: "1,429", change: "+5.1%", icon: Users },
-    { label: text("Products", "المنتجات"), value: "86", change: "+3.4%", icon: Package },
-  ];
+  const { lang } = useStore();
+  const text = useText();
+  const queryClient = useQueryClient();
+  const order = useQuery({
+    queryKey: ["admin", "order", id],
+    queryFn: () => api.getOrder(id),
+  });
+  const [carrier, setCarrier] = useState("");
+  const [tracking, setTracking] = useState("");
+  const [trackingUrl, setTrackingUrl] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [dispatched, setDispatched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ShipResult | null>(null);
+
+  async function ship(values: {
+    carrier: string;
+    trackingNumber: string;
+    trackingUrl: string;
+  }) {
+    setBusy(true);
+    try {
+      setResult(await api.ship({ orderId: id, ...values }));
+    } catch {
+      setResult({ status: "error" });
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+      setDispatched(false);
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+    }
+  }
+
+  if (order.isPending)
+    return <p role="status">{text("Loading order…", "جارٍ تحميل الطلب…")}</p>;
+  if (order.isError || !order.data)
+    return (
+      <div role="alert">
+        <p>
+          {text(
+            "Order not found or not accessible.",
+            "الطلب غير موجود أو غير متاح.",
+          )}
+        </p>
+        <button className={button} onClick={onBack}>
+          {text("Back to orders", "العودة للطلبات")}
+        </button>
+      </div>
+    );
+  const o = order.data;
+  const shippedEmail = o.emails.find((e) => e.kind === "shipped");
+  const notificationPending =
+    o.status === "shipped" && shippedEmail?.status !== "sent";
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <article key={stat.label} className="border bg-card p-5">
-              <div className="mb-5 flex items-start justify-between">
-                <div className="flex h-10 w-10 items-center justify-center bg-accent">
-                  <Icon className="h-5 w-5 text-primary" />
-                </div>
-                <span className="bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">
-                  {stat.change}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">{stat.label}</p>
-              <p className="mt-1 font-display text-2xl font-bold">{stat.value}</p>
-            </article>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-        <article className="border bg-card">
-          <div className="flex items-center justify-between border-b px-5 py-4">
-            <h2 className="font-display text-lg font-bold">
-              {text("Recent orders", "الطلبات الأخيرة")}
+      <button
+        className="inline-flex items-center gap-2 text-sm underline"
+        onClick={onBack}
+      >
+        <ArrowLeft size={16} />
+        {text("Back to orders", "العودة للطلبات")}
+      </button>
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <section className={`${panel} space-y-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-bold">
+              {o.order_number}
             </h2>
-            <button type="button" className="text-sm font-semibold text-primary">
-              {text("View all", "عرض الكل")}
-            </button>
+            <StatusBadge status={o.status} />
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-sm">
-              <thead className="bg-muted/40 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-5 py-3 text-start font-medium">{text("Order", "الطلب")}</th>
-                  <th className="px-5 py-3 text-start font-medium">{text("Customer", "العميل")}</th>
-                  <th className="px-5 py-3 text-start font-medium">{text("Total", "الإجمالي")}</th>
-                  <th className="px-5 py-3 text-start font-medium">{text("Status", "الحالة")}</th>
+          <p className="text-sm text-muted-foreground">
+            {text("Placed", "تاريخ الطلب")}:{" "}
+            {new Date(o.placed_at).toLocaleString()} ·{" "}
+            {text("Customer language", "لغة العميل")}:{" "}
+            {o.locale === "ar" ? "العربية" : "English"}
+          </p>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b">
+                <th className="py-2 text-start">{text("Item", "المنتج")}</th>
+                <th className="py-2 text-start">SKU</th>
+                <th className="py-2 text-center">{text("Qty", "الكمية")}</th>
+                <th className="py-2 text-end">{text("Unit", "الوحدة")}</th>
+                <th className="py-2 text-end">{text("Total", "الإجمالي")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {o.items.map((item) => (
+                <tr key={item.line_no}>
+                  <td className="py-2">
+                    {lang === "ar"
+                      ? item.product_name_ar
+                      : item.product_name_en}
+                  </td>
+                  <td className="py-2">{item.sku}</td>
+                  <td className="py-2 text-center">{item.quantity}</td>
+                  <td className="py-2 text-end">
+                    <Money value={item.unit_price_lyd} />
+                  </td>
+                  <td className="py-2 text-end">
+                    <Money value={item.line_total_lyd} />
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {orders.map((order) => (
-                  <tr key={order.id} className="border-t">
-                    <td className="px-5 py-4 font-semibold">{order.id}</td>
-                    <td className="px-5 py-4">{order.customer}</td>
-                    <td className="px-5 py-4">{order.total}</td>
-                    <td className="px-5 py-4">
-                      <span className="bg-accent px-2 py-1 text-xs">{order.status}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-end">
+            {text("Products subtotal", "إجمالي المنتجات")}:{" "}
+            <Money value={o.subtotal_lyd} />
+          </p>
+        </section>
+        <aside className={`${panel} h-fit space-y-2 text-sm`}>
+          <h3 className="mb-3 font-display text-xl font-bold">
+            {text("Customer & delivery", "العميل والتوصيل")}
+          </h3>
+          <p className="font-semibold">{o.contact_name}</p>
+          {o.company && <p>{o.company}</p>}
+          <p>{o.contact_phone}</p>
+          <p>{o.contact_email}</p>
+          <p className="whitespace-pre-wrap">
+            {o.delivery_city}
+            {"\n"}
+            {o.delivery_address}
+          </p>
+          {o.notes && (
+            <p className="whitespace-pre-wrap border-t pt-2">{o.notes}</p>
+          )}
+        </aside>
+      </div>
 
-        <article className="border bg-card p-5">
-          <h2 className="mb-5 font-display text-lg font-bold">
-            {text("Inventory overview", "نظرة عامة على المخزون")}
-          </h2>
-          <div className="space-y-5">
-            {[
-              [text("In stock", "متوفر"), 68, "bg-primary"],
-              [text("Low stock", "مخزون منخفض"), 14, "bg-amber-500"],
-              [text("Out of stock", "غير متوفر"), 4, "bg-destructive"],
-            ].map(([label, count, color]) => (
-              <div key={String(label)}>
-                <div className="mb-2 flex justify-between text-sm">
-                  <span>{label}</span>
-                  <span className="font-semibold">{count}</span>
-                </div>
-                <div className="h-2 overflow-hidden bg-muted">
-                  <div
-                    className={`h-full ${color}`}
-                    style={{ width: `${Math.min(100, Number(count) * 1.3)}%` }}
+      <section className={`${panel} space-y-4`}>
+        <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+          <Truck size={20} />
+          {text("Shipping", "الشحن")}
+        </h3>
+        {result && <ShipFeedback result={result} />}
+        {o.status === "shipped" ? (
+          <div className="space-y-2 text-sm">
+            <p className="flex items-center gap-2 font-semibold">
+              <PackageCheck size={18} className="text-primary" />
+              {text("Marked as shipped", "تم تحديده كمشحون")}:{" "}
+              {o.shipped_at ? new Date(o.shipped_at).toLocaleString() : ""}
+            </p>
+            {o.shipping_carrier && (
+              <p>
+                {text("Carrier", "شركة الشحن")}: {o.shipping_carrier}
+              </p>
+            )}
+            {o.tracking_number && (
+              <p>
+                {text("Tracking number", "رقم التتبع")}: {o.tracking_number}
+              </p>
+            )}
+            <p>
+              {text("Customer notification", "إشعار العميل")}:{" "}
+              <strong>{emailStatusText(shippedEmail?.status, text)}</strong>
+              {shippedEmail?.last_error && shippedEmail.status !== "sent"
+                ? ` (${shippedEmail.last_error})`
+                : ""}
+            </p>
+            {notificationPending && (
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() =>
+                  void ship({
+                    carrier: o.shipping_carrier ?? "",
+                    trackingNumber: o.tracking_number ?? "",
+                    trackingUrl: o.tracking_url ?? "",
+                  })
+                }
+              >
+                {busy
+                  ? text("Sending…", "جارٍ الإرسال…")
+                  : text(
+                      "Retry customer notification",
+                      "إعادة إرسال إشعار العميل",
+                    )}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="block space-y-1 text-sm">
+                <span>
+                  {text("Carrier (optional)", "شركة الشحن (اختياري)")}
+                </span>
+                <input
+                  className={input}
+                  maxLength={80}
+                  value={carrier}
+                  onChange={(e) => setCarrier(e.target.value)}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>
+                  {text("Tracking number (optional)", "رقم التتبع (اختياري)")}
+                </span>
+                <input
+                  className={input}
+                  maxLength={120}
+                  value={tracking}
+                  onChange={(e) => setTracking(e.target.value)}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>
+                  {text(
+                    "Tracking link (optional, https)",
+                    "رابط التتبع (اختياري، https)",
+                  )}
+                </span>
+                <input
+                  className={input}
+                  type="url"
+                  pattern="https://.*"
+                  maxLength={500}
+                  value={trackingUrl}
+                  onChange={(e) => setTrackingUrl(e.target.value)}
+                />
+              </label>
+            </div>
+            {!confirming ? (
+              <button
+                className={button}
+                disabled={
+                  !!trackingUrl && !/^https:\/\/\S+$/.test(trackingUrl.trim())
+                }
+                onClick={() => setConfirming(true)}
+              >
+                {text(
+                  "Mark as shipped & notify customer",
+                  "تحديد كمشحون وإشعار العميل",
+                )}
+              </button>
+            ) : (
+              <div
+                role="dialog"
+                aria-modal="false"
+                aria-label={text("Confirm shipment", "تأكيد الشحن")}
+                className="space-y-3 border border-primary p-4"
+              >
+                <p className="font-semibold">
+                  {text(
+                    `Mark ${o.order_number} as shipped and email the customer that it is on its way?`,
+                    `تحديد الطلب ${o.order_number} كمشحون وإرسال بريد للعميل بأنه في الطريق؟`,
+                  )}
+                </p>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={dispatched}
+                    onChange={(e) => setDispatched(e.target.checked)}
                   />
+                  {text(
+                    "I confirm this order has physically left our premises.",
+                    "أؤكد أن هذا الطلب غادر مستودعاتنا فعلياً.",
+                  )}
+                </label>
+                <div className="flex gap-3">
+                  <button
+                    className={button}
+                    disabled={!dispatched || busy}
+                    onClick={() =>
+                      void ship({
+                        carrier,
+                        trackingNumber: tracking,
+                        trackingUrl: trackingUrl.trim(),
+                      })
+                    }
+                  >
+                    {busy
+                      ? text("Saving…", "جارٍ الحفظ…")
+                      : text("Confirm and notify", "تأكيد وإشعار")}
+                  </button>
+                  <button
+                    className="underline"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirming(false);
+                      setDispatched(false);
+                    }}
+                  >
+                    {text("Cancel", "إلغاء")}
+                  </button>
                 </div>
               </div>
-            ))}
+            )}
           </div>
-        </article>
-      </div>
+        )}
+      </section>
     </div>
   );
 }
 
-function SectionPlaceholder({
-  title,
-  text,
-}: {
-  title: string;
-  text: string;
-}) {
+function emailStatusText(
+  status: string | undefined,
+  text: (en: string, ar: string) => string,
+) {
+  switch (status) {
+    case "sent":
+      return text("Sent", "تم الإرسال");
+    case "failed":
+      return text("Failed", "فشل");
+    case "sending":
+      return text("Sending", "قيد الإرسال");
+    case "pending":
+      return text("Not sent yet", "لم يُرسل بعد");
+    default:
+      return text("Unknown", "غير معروف");
+  }
+}
+
+function ShipFeedback({ result }: { result: ShipResult }) {
+  const text = useText();
+  if (result.status !== "shipped") {
+    const message =
+      result.status === "not_authorized" ||
+      result.status === "not_authenticated"
+        ? text(
+            "You are not authorized to ship orders.",
+            "ليست لديك صلاحية شحن الطلبات.",
+          )
+        : result.status === "invalid_shipping"
+          ? text(
+              "Check the tracking details (links must start with https://).",
+              "تحقق من بيانات التتبع (يجب أن يبدأ الرابط بـ https://).",
+            )
+          : text(
+              "The order could not be updated. Nothing was changed; you can retry.",
+              "تعذر تحديث الطلب. لم يتم تغيير شيء؛ يمكنك إعادة المحاولة.",
+            );
+    return (
+      <p
+        role="alert"
+        className="border border-destructive p-3 text-sm text-destructive"
+      >
+        {message}
+      </p>
+    );
+  }
+  if (result.email === "sent" || result.email === "already_sent")
+    return (
+      <p
+        role="status"
+        className="border-s-4 border-primary bg-accent p-3 text-sm"
+      >
+        {text(
+          "Order marked as shipped. The customer was notified.",
+          "تم تحديد الطلب كمشحون وإشعار العميل.",
+        )}
+      </p>
+    );
   return (
-    <section className="flex min-h-[420px] items-center justify-center border bg-card p-8 text-center">
-      <div>
-        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center bg-accent">
-          <Package className="h-7 w-7 text-primary" />
-        </div>
-        <h2 className="font-display text-2xl font-bold">{title}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{text}</p>
-      </div>
-    </section>
+    <p
+      role="alert"
+      className="border border-destructive p-3 text-sm text-destructive"
+    >
+      {result.email === "not_configured"
+        ? text(
+            "Order marked as shipped, but email is not configured, so the customer was NOT notified.",
+            "تم تحديد الطلب كمشحون، لكن البريد غير مُعد، لذلك لم يتم إشعار العميل.",
+          )
+        : text(
+            "Order marked as shipped, but the customer notification FAILED. Retrying is safe: it will not change the order again or send duplicates.",
+            "تم تحديد الطلب كمشحون، لكن فشل إشعار العميل. إعادة المحاولة آمنة ولن تكرر التغيير أو الرسالة.",
+          )}
+    </p>
   );
 }

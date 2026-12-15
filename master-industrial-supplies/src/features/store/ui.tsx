@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 import logo from "@/assets/mis_logo.jpg.asset.json";
 import { useStore } from "./state";
 import { T } from "./translations";
-import type { Product } from "./catalog";
+import { catalogSource, isAvailable, type Product } from "./catalog";
 
 export const icons = [
   Gauge,
@@ -238,10 +238,15 @@ export function SiteFooter() {
             )}
           </p>
           <p className="mt-5 text-xs text-secondary-foreground/50">
-            {text(
-              "Frontend demo · No live orders or payments",
-              "واجهة تجريبية · لا طلبات أو دفعات فعلية",
-            )}
+            {catalogSource === "live"
+              ? text(
+                  "Orders are confirmed by our team · No online payment",
+                  "يتم تأكيد الطلبات من فريقنا · لا دفع عبر الإنترنت",
+                )
+              : text(
+                  "Frontend demo · No live orders or payments",
+                  "واجهة تجريبية · لا طلبات أو دفعات فعلية",
+                )}
           </p>
         </div>
         {groups.map((group) => (
@@ -327,16 +332,30 @@ export function StoreShell({
             {text("Supplies for professionals", "مستلزمات للمهنيين")}
           </span>
           <span className="text-muted-foreground">
-            {text(
-              "Demo catalog · Sample prices and availability",
-              "كتالوج تجريبي · الأسعار والتوفر أمثلة توضيحية",
-            )}
+            {catalogSource === "live"
+              ? text(
+                  "Prices in LYD · Delivery and taxes confirmed with your order",
+                  "الأسعار بالدينار الليبي · يتم تأكيد التوصيل والضرائب مع طلبك",
+                )
+              : text(
+                  "Demo catalog · Sample prices and availability",
+                  "كتالوج تجريبي · الأسعار والتوفر أمثلة توضيحية",
+                )}
           </span>
         </div>
       </section>
       <SiteFooter />
     </div>
   );
+}
+export function availabilityLabel(
+  p: Product,
+  text: (en: string, ar: string) => string,
+) {
+  if (p.availability === "out_of_stock")
+    return text("Out of stock", "غير متوفر");
+  if (p.availability === "low_stock") return text("Low stock", "كمية محدودة");
+  return text("In stock", "متوفر");
 }
 export function ProductCard({ product: p }: { product: Product }) {
   const { lang, add } = useStore();
@@ -368,19 +387,17 @@ export function ProductCard({ product: p }: { product: Product }) {
           {p.name[lang]}
         </a>
         <span
-          className={`mt-3 text-xs ${p.stock ? "text-muted-foreground" : "text-destructive"}`}
+          className={`mt-3 text-xs ${isAvailable(p) ? "text-muted-foreground" : "text-destructive"}`}
         >
-          {p.stock
-            ? text("In stock", "متوفر")
-            : text("Out of stock", "غير متوفر")}
+          {availabilityLabel(p, text)}
         </span>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
           <span className="text-2xl">
             <Money value={p.price} />
           </span>
           <button
-            disabled={!p.stock}
-            onClick={() => add(p)}
+            disabled={!isAvailable(p)}
+            onClick={() => add(p, p.minQuantity)}
             className={button}
             aria-label={`${text("Add to cart", "أضف للسلة")}: ${p.name[lang]}`}
           >

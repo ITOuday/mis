@@ -201,9 +201,9 @@ select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || 
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private') and p.prosecdef
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
-          array['app_private.sync_variant_stock_status', 'public.adjust_stock', 'public.get_order_survey',
-                'public.mark_order_delivered', 'public.mark_order_shipped', 'public.place_order',
-                'public.submit_order_survey'],
+          array['app_private.sync_variant_stock_status', 'public.adjust_stock', 'public.cancel_order',
+                'public.get_order_survey', 'public.mark_order_delivered', 'public.mark_order_shipped',
+                'public.place_order', 'public.record_failed_delivery', 'public.submit_order_survey'],
           'the only SECURITY DEFINER functions are the reviewed order, survey, adjust_stock and stock-band functions');
 select ok((select not prosecdef and proconfig @> array['search_path=""']
            from pg_proc where oid = 'app_private.has_staff_role(public.staff_role[])'::regprocedure),

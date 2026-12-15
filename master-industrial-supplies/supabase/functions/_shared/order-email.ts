@@ -13,13 +13,22 @@
 //   * The API key never appears in errors, logs or responses.
 
 export type OrderEmailKind =
-  "confirmation" | "shipped" | "delivered" | "survey";
+  | "confirmation"
+  | "shipped"
+  | "delivered"
+  | "survey"
+  | "delivery_failed"
+  | "cancelled";
 export const orderEmailKinds: readonly OrderEmailKind[] = [
   "confirmation",
   "shipped",
   "delivered",
   "survey",
+  "delivery_failed",
+  "cancelled",
 ];
+export type CancelReason =
+  "customer_request" | "delivery_failed" | "out_of_stock" | "other";
 export type Locale = "en" | "ar";
 
 export type OrderEmailItem = {
@@ -57,6 +66,10 @@ export type OrderEmailPayload = {
   delivered_at?: string | null;
   /** Present only for the survey email. */
   survey_token?: string | null;
+  /** Added by 20261216120000; set for the cancellation email. */
+  cancelled_at?: string | null;
+  cancel_reason?: CancelReason | string | null;
+  delivery_attempts?: number | null;
   items: OrderEmailItem[];
 };
 
@@ -275,6 +288,22 @@ const copy = {
       `Your order ${n} was recently delivered. Please take a minute to rate your experience — it helps us serve you better.`,
     surveyButton: "Rate your order",
     surveyOnce: "The survey takes under a minute and can be answered once.",
+    deliveryFailedSubject: (n: string) =>
+      `We couldn't deliver order ${n} — Master Industrial Supplies`,
+    deliveryFailedTitle: (n: string) => `We couldn't deliver order ${n}`,
+    deliveryFailedBody: (phone: string) =>
+      `We tried to deliver your order but could not complete the delivery. Our team will contact you on ${phone} to arrange a new delivery. If your details have changed, please reply to this email.`,
+    cancelledSubject: (n: string) =>
+      `Order ${n} has been cancelled — Master Industrial Supplies`,
+    cancelledTitle: (n: string) => `Order ${n} has been cancelled`,
+    cancelledBody: (reason: string) =>
+      `Your order has been cancelled${reason}. No payment has been taken. If you have any questions, please reply to this email.`,
+    cancelReason: {
+      customer_request: " at your request",
+      delivery_failed: " because we were unable to deliver it",
+      out_of_stock: " because some items are no longer available",
+      other: "",
+    } as Record<string, string>,
     carrier: "Carrier",
     tracking: "Tracking number",
     trackingLink: "Track your shipment",
@@ -318,6 +347,22 @@ const copy = {
       `تم تسليم طلبك ${n} مؤخراً. نرجو أن تخصص دقيقة لتقييم تجربتك، فذلك يساعدنا على خدمتك بشكل أفضل.`,
     surveyButton: "قيّم طلبك",
     surveyOnce: "يستغرق الاستبيان أقل من دقيقة ويمكن الإجابة عليه مرة واحدة.",
+    deliveryFailedSubject: (n: string) =>
+      `تعذّر تسليم الطلب ${n} — Master Industrial Supplies`,
+    deliveryFailedTitle: (n: string) => `تعذّر تسليم الطلب ${n}`,
+    deliveryFailedBody: (phone: string) =>
+      `حاولنا تسليم طلبك لكن تعذّر إتمام التسليم. سيتواصل فريقنا معك على الرقم ${phone} لترتيب موعد تسليم جديد. إذا تغيّرت بياناتك، يرجى الرد على هذا البريد.`,
+    cancelledSubject: (n: string) =>
+      `تم إلغاء الطلب ${n} — Master Industrial Supplies`,
+    cancelledTitle: (n: string) => `تم إلغاء الطلب ${n}`,
+    cancelledBody: (reason: string) =>
+      `تم إلغاء طلبك${reason}. لم يتم تحصيل أي مبلغ. إذا كانت لديك أي أسئلة، يرجى الرد على هذا البريد.`,
+    cancelReason: {
+      customer_request: " بناءً على طلبك",
+      delivery_failed: " لتعذّر تسليمه",
+      out_of_stock: " لعدم توفر بعض المنتجات",
+      other: "",
+    } as Record<string, string>,
     carrier: "شركة الشحن",
     tracking: "رقم التتبع",
     trackingLink: "تتبع الشحنة",
@@ -364,6 +409,8 @@ export function renderOrderEmail(
     shipped: t.shippedSubject,
     delivered: t.deliveredSubject,
     survey: t.surveySubject,
+    delivery_failed: t.deliveryFailedSubject,
+    cancelled: t.cancelledSubject,
   }[kind](order.order_number);
   const title =
     kind === "survey"
@@ -372,6 +419,8 @@ export function renderOrderEmail(
           confirmation: t.confirmationTitle,
           shipped: t.shippedTitle,
           delivered: t.deliveredTitle,
+          delivery_failed: t.deliveryFailedTitle,
+          cancelled: t.cancelledTitle,
         }[kind](order.order_number);
   const intro =
     kind === "shipped"
@@ -380,11 +429,15 @@ export function renderOrderEmail(
         ? t.deliveredBody(formatDate(order.delivered_at ?? null))
         : kind === "survey"
           ? t.surveyBody(order.order_number)
-          : t.confirmationBody(formatDate(order.placed_at));
+          : kind === "delivery_failed"
+            ? t.deliveryFailedBody(order.contact_phone)
+            : kind === "cancelled"
+              ? t.cancelledBody(t.cancelReason[order.cancel_reason ?? ""] ?? "")
+              : t.confirmationBody(formatDate(order.placed_at));
   // Cash on delivery is the only payment method: before delivery the customer is told what to
   // have ready; after delivery the amount collected is acknowledged.
   const paymentLine =
-    kind === "confirmation" || kind === "shipped"
+    kind === "confirmation" || kind === "shipped" || kind === "delivery_failed"
       ? t.payOnDelivery(money(order.total_lyd))
       : kind === "delivered"
         ? t.paymentReceived(
@@ -458,7 +511,7 @@ export function renderOrderEmail(
     ),
     "",
     `${t.subtotal}: ${money(order.subtotal_lyd)}`,
-    ...(kind === "delivered" ? [] : [t.extras]),
+    ...(kind === "delivered" || kind === "cancelled" ? [] : [t.extras]),
     "",
     `${t.delivery}: ${order.delivery_city} — ${order.delivery_address}`,
     `${t.phone}: ${order.contact_phone}`,
@@ -491,7 +544,7 @@ ${trackingHtml.length ? `<p>${trackingHtml.join("<br>")}</p>` : ""}
 <tbody>
 ${rows}
 </tbody></table>
-<p style="text-align:${align}">${esc(t.subtotal)}: <strong>${esc(money(order.subtotal_lyd))}</strong>${kind === "delivered" ? "" : `<br>${esc(t.extras)}`}</p>
+<p style="text-align:${align}">${esc(t.subtotal)}: <strong>${esc(money(order.subtotal_lyd))}</strong>${kind === "delivered" || kind === "cancelled" ? "" : `<br>${esc(t.extras)}`}</p>
 <p>${esc(t.delivery)}: ${esc(order.delivery_city)} — ${esc(order.delivery_address)}<br>${esc(t.phone)}: ${esc(order.contact_phone)}${order.company ? `<br>${esc(t.company)}: ${esc(order.company)}` : ""}</p>
 <p>${esc(t.sign)}</p>
 </body></html>`;

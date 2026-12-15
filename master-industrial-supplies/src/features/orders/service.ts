@@ -70,7 +70,9 @@ export type OrderContact = {
 
 export type PaymentMethod = "cash_on_delivery";
 export type PaymentStatus = "pending" | "paid";
-export type OrderStatus = "placed" | "shipped" | "delivered";
+export type OrderStatus = "placed" | "shipped" | "delivered" | "cancelled";
+export type CancelReason =
+  "customer_request" | "delivery_failed" | "out_of_stock" | "other";
 
 export type PlacedOrder = {
   order_id: string;
@@ -221,12 +223,19 @@ export async function listAllOrders(
 }
 
 export type OrderEmailKind =
-  "confirmation" | "shipped" | "delivered" | "survey";
+  | "confirmation"
+  | "shipped"
+  | "delivered"
+  | "survey"
+  | "delivery_failed"
+  | "cancelled";
 const emailKindOrder: OrderEmailKind[] = [
   "confirmation",
   "shipped",
+  "delivery_failed",
   "delivered",
   "survey",
+  "cancelled",
 ];
 
 export type AdminOrderDetail = AdminOrderRow & {
@@ -244,6 +253,17 @@ export type AdminOrderDetail = AdminOrderRow & {
   paid_at: string | null;
   amount_collected_lyd: number | null;
   delivered_at: string | null;
+  delivery_attempts: number;
+  last_delivery_attempt_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: CancelReason | null;
+  restocked: boolean | null;
+  /** Staff notes (admin only, from public.order_events). */
+  events: {
+    kind: "delivery_failed" | "cancelled";
+    note: string | null;
+    created_at: string;
+  }[];
   items: {
     line_no: number;
     sku: string;
@@ -271,7 +291,7 @@ export async function getOrderDetail(
   const { data, error } = await client
     .from("orders")
     .select(
-      "id, order_number, status, placed_at, total_lyd, subtotal_lyd, item_count, payment_method, payment_status, paid_at, amount_collected_lyd, delivered_at, customer_id, contact_name, contact_email, contact_phone, company, delivery_city, delivery_address, notes, locale, shipped_at, shipping_carrier, tracking_number, tracking_url, items:order_items(line_no, sku, product_name_en, product_name_ar, unit_price_lyd, quantity, line_total_lyd), emails:order_emails(kind, status, recipient, attempts, last_error, sent_at, send_after)",
+      "id, order_number, status, placed_at, total_lyd, subtotal_lyd, item_count, payment_method, payment_status, paid_at, amount_collected_lyd, delivered_at, delivery_attempts, last_delivery_attempt_at, cancelled_at, cancel_reason, restocked, customer_id, contact_name, contact_email, contact_phone, company, delivery_city, delivery_address, notes, locale, shipped_at, shipping_carrier, tracking_number, tracking_url, items:order_items(line_no, sku, product_name_en, product_name_ar, unit_price_lyd, quantity, line_total_lyd), emails:order_emails(kind, status, recipient, attempts, last_error, sent_at, send_after), events:order_events(kind, note, created_at)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -286,6 +306,9 @@ export async function getOrderDetail(
       row.amount_collected_lyd === null
         ? null
         : Number(row.amount_collected_lyd),
+    events: [...(row.events ?? [])].sort((a, b) =>
+      a.created_at.localeCompare(b.created_at),
+    ),
     emails: [...row.emails].sort(
       (a, b) => emailKindOrder.indexOf(a.kind) - emailKindOrder.indexOf(b.kind),
     ),
@@ -355,6 +378,56 @@ export async function deliverOrder(
       ? { email: asEmailStatus(result["email"]) }
       : {}),
   };
+}
+
+function actionResult(result: Record<string, unknown>): ShipResult {
+  return {
+    status: typeof result["status"] === "string" ? result["status"] : "error",
+    ...(typeof result["changed"] === "boolean"
+      ? { changed: result["changed"] }
+      : {}),
+    ...(result["email"] !== undefined
+      ? { email: asEmailStatus(result["email"]) }
+      : {}),
+  };
+}
+
+/**
+ * Cancels an order (admin only, enforced in the database): releases the reservation, or for a
+ * shipped order returns the goods to stock when restock is true, and emails the customer once.
+ */
+export async function cancelOrder(
+  client: SupabaseClient,
+  input: {
+    orderId: string;
+    reason: CancelReason;
+    restock: boolean | null;
+    note: string;
+  },
+): Promise<ShipResult> {
+  return actionResult(
+    await invoke(client, "cancel-order", {
+      order_id: input.orderId,
+      reason: input.reason,
+      confirmed: true,
+      ...(input.restock === null ? {} : { restock: input.restock }),
+      note: input.note,
+    }),
+  );
+}
+
+/** Records a failed delivery attempt (admin only); the customer is emailed after the first one. */
+export async function recordFailedDelivery(
+  client: SupabaseClient,
+  input: { orderId: string; expectedAttempts: number; note: string },
+): Promise<ShipResult> {
+  return actionResult(
+    await invoke(client, "record-failed-delivery", {
+      order_id: input.orderId,
+      expected_attempts: input.expectedAttempts,
+      note: input.note,
+    }),
+  );
 }
 
 // ------------------------------------------------------------------ satisfaction survey

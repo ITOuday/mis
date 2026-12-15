@@ -12,7 +12,9 @@ import {
   type SendResult,
 } from "../../supabase/functions/_shared/order-email.ts";
 import {
+  handleCancel,
   handleConfirmation,
+  handleFailedDelivery,
   handleDeliver,
   handleDispatch,
   handleShip,
@@ -364,6 +366,17 @@ function fakeEnv(options: {
             changed,
             delivered_at: "2026-12-18T12:00:00Z",
           },
+          error: null,
+        };
+      }
+      if (fn === "cancel_order" || fn === "record_failed_delivery") {
+        if (options.deliverError)
+          return { data: null, error: { message: options.deliverError } };
+        return {
+          data:
+            fn === "cancel_order"
+              ? { status: "cancelled", changed: true, restocked: true }
+              : { changed: true, delivery_attempts: 1 },
           error: null,
         };
       }
@@ -793,5 +806,137 @@ describe("dispatch-order-emails handler", () => {
     expect(secretsMatch("abd", "abc")).toBe(false);
     expect(secretsMatch("ab", "abc")).toBe(false);
     expect(secretsMatch("", "")).toBe(false);
+  });
+});
+
+describe("cancellation and failed delivery", () => {
+  it("renders the cancellation with a customer-friendly reason and no amount due", () => {
+    const en = renderOrderEmail(
+      payload({ kind: "cancelled", cancel_reason: "delivery_failed" }),
+    );
+    expect(en.subject).toContain("has been cancelled");
+    expect(en.text).toContain("because we were unable to deliver it");
+    expect(en.text).toContain("No payment has been taken");
+    expect(en.text).not.toContain("cash on delivery");
+    expect(en.text).not.toContain("to be confirmed");
+    const ar = renderOrderEmail(
+      payload({
+        kind: "cancelled",
+        locale: "ar",
+        cancel_reason: "customer_request",
+      }),
+    );
+    expect(ar.html).toContain('dir="rtl"');
+    expect(ar.text).toContain("بناءً على طلبك");
+  });
+
+  it("tells the customer we will call to arrange a new delivery", () => {
+    const email = renderOrderEmail(payload({ kind: "delivery_failed" }));
+    expect(email.subject).toContain("couldn't deliver");
+    expect(email.text).toContain("contact you on 0910000000");
+    expect(email.text).toContain("cash on delivery");
+  });
+
+  it("cancel-order passes the caller's token and validates the reason", async () => {
+    const outbox = fakeOutbox("cancelled");
+    const sender = vi.fn<EmailSender>(async () => ({ ok: true, id: "re_c" }));
+    const { env, calls } = fakeEnv({ outbox, sender });
+    expect(
+      (
+        await handleCancel(
+          post({ order_id: ORDER, reason: "bored", confirmed: true }),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+    expect(calls.rpc).toHaveLength(0);
+    const response = await handleCancel(
+      post(
+        {
+          order_id: ORDER,
+          reason: "delivery_failed",
+          confirmed: true,
+          restock: true,
+          note: " Nobody home ",
+        },
+        "Bearer admin-access-token",
+      ),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "cancelled",
+      changed: true,
+      restocked: true,
+      email: "sent",
+    });
+    expect(calls.rpc[0]).toEqual([
+      "Bearer admin-access-token",
+      "cancel_order",
+      {
+        p_order_id: ORDER,
+        p_reason: "delivery_failed",
+        p_confirmed: true,
+        p_restock: true,
+        p_note: "Nobody home",
+      },
+    ]);
+    expect(sender.mock.calls[0]?.[0].idempotencyKey).toBe(
+      `order-cancelled/${ORDER}`,
+    );
+  });
+
+  it("cancel-order sends confirmed=false unless explicitly true and maps errors", async () => {
+    const { env, calls } = fakeEnv({
+      outbox: fakeOutbox("cancelled"),
+      sender: vi.fn(),
+      deliverError: "order_already_delivered",
+    });
+    const response = await handleCancel(
+      post({ order_id: ORDER, reason: "other", confirmed: "yes" }),
+      env,
+    );
+    expect(response.status).toBe(409);
+    expect(calls.rpc[0]?.[2]).toMatchObject({
+      p_confirmed: false,
+      p_restock: null,
+    });
+  });
+
+  it("record-failed-delivery requires a whole expected count", async () => {
+    const outbox = fakeOutbox("delivery_failed");
+    const sender = vi.fn<EmailSender>(async () => ({ ok: true, id: "re_f" }));
+    const { env, calls } = fakeEnv({ outbox, sender });
+    expect(
+      (
+        await handleFailedDelivery(
+          post({ order_id: ORDER, expected_attempts: "0" }),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await handleFailedDelivery(
+          post({ order_id: ORDER, expected_attempts: -1 }),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+    const response = await handleFailedDelivery(
+      post({ order_id: ORDER, expected_attempts: 0, note: "Phone off" }),
+      env,
+    );
+    expect(await response.json()).toMatchObject({
+      status: "delivery_failed",
+      changed: true,
+      delivery_attempts: 1,
+      email: "sent",
+    });
+    expect(calls.rpc[0]?.[2]).toEqual({
+      p_order_id: ORDER,
+      p_expected_attempts: 0,
+      p_note: "Phone off",
+    });
   });
 });

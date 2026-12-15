@@ -80,9 +80,9 @@ select is((select string_agg(kind::text || ':' || status::text, ',' order by kin
             where order_id = (select (v ->> 'order_id')::uuid from r where k = 'a')),
           'confirmation:pending,shipped:pending,delivered:pending,survey:pending', 'one delivered and one survey email are queued');
 select ok((select send_after between now() + interval '2 days' - interval '1 minute' and now() + interval '2 days' + interval '1 minute'
-             from order_emails where kind = 'survey'), 'the survey is scheduled two days later');
-select ok((select send_after <= now() from order_emails where kind = 'delivered'), 'the delivered email is due now');
-select is((select count(*)::int from order_surveys), 1, 'admins can read survey rows');
+             from order_emails where kind = 'survey' and order_id = (select (v ->> 'order_id')::uuid from r where k = 'a')), 'the survey is scheduled two days later');
+select ok((select send_after <= now() from order_emails where kind = 'delivered' and order_id = (select (v ->> 'order_id')::uuid from r where k = 'a')), 'the delivered email is due now');
+select is((select count(*)::int from order_surveys where order_id = (select (v ->> 'order_id')::uuid from r where k = 'a')), 1, 'admins can read survey rows');
 reset role;
 
 -- ---------------------------------------------------------------- email outbox scheduling (service_role)
@@ -96,7 +96,7 @@ select is((select v #>> '{email,payment_status}' || '/' || (v #>> '{email,amount
           'paid/50.500/ar', 'delivered claim carries payment and locale');
 select ok((select v #>> '{email,survey_token}' is null from r where k = 'cd'), 'only the survey email carries the token');
 reset role;
-update order_emails set send_after = now() - interval '1 second' where kind = 'survey';
+update order_emails set send_after = now() - interval '1 second' where kind = 'survey' and order_id = (select (v ->> 'order_id')::uuid from r where k = 'a');
 set local role service_role;
 insert into r select 'cs', claim_order_email((select (v ->> 'order_id')::uuid from r where k = 'a'), 'survey');
 select is((select v ->> 'state' from r where k = 'cs'), 'claimed', 'the survey is sent once due');
@@ -138,7 +138,7 @@ select is((select rating::text || '/' || comment from order_surveys), '5/Fast de
 reset role;
 set local request.jwt.claims = '{"sub":"ad100000-0000-0000-0000-0000000000ad","role":"authenticated"}';
 set local role authenticated;
-select is((select rating from order_surveys), 5::smallint, 'admins can read the rating');
+select is((select rating from order_surveys where order_id = (select (v ->> 'order_id')::uuid from r where k = 'a')), 5::smallint, 'admins can read the rating');
 reset role;
 
 select * from finish();

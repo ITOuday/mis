@@ -399,7 +399,13 @@ Hosted rollout (2026-12-15, approved by the owner):
   PostgreSQL 17.12 with the stub, both on an empty database and with a local stand-in for the
   hosted TEST data (archived product + variant, one admin, 2 ledger rows, order MIS-000003):
   `admin_catalog` 93/93, `catalog_foundation` 53/53, `orders_checkout` 93/93 in both cases.
-  Not yet re-run against hosted.
+  Re-run against hosted the same day, with the owner's approval, through the Management API
+  query endpoint: each suite was one batch whose TAP output was collected in a temp table and
+  returned by a final RAISE, so every batch aborted. Hosted results: `admin_catalog` 93/93,
+  `catalog_foundation` 53/53, `orders_checkout` 93/93. A read-only snapshot before and after
+  matched on every row count, on MIS-000003 (still `placed`, 1.000 LYD, same `updated_at`), its
+  sent confirmation, the TEST inventory (1/1) and the installed extensions (pgTAP not left
+  installed). Only `order_number_seq` moved (7 -> 11), because sequences do not roll back.
 - Applied in one committed transaction. `schema_migrations` records version `20261215230000`,
   name `admin_catalog_management`.
 - Verified after applying:

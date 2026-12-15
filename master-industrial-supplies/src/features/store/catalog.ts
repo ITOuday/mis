@@ -23,7 +23,12 @@ export type Product = {
   /** Cart quantity bounds. The server re-checks stock and minimums at checkout. */
   minQuantity: number;
   maxQuantity: number;
+  /** Brand display name ("" when the product has no public brand). */
   brand: string;
+  /** Brand slug, for the brand filter and brand links. */
+  brandSlug: string | null;
+  /** Slug of the brand's parent brand (e.g. "henkel" for LOCTITE), if any. */
+  brandParentSlug: string | null;
   specs: Array<{ label: Localized; value: Localized }>;
 };
 export const isAvailable = (p: Pick<Product, "availability">) =>
@@ -37,6 +42,8 @@ export type CatalogQuery = {
   subcategory?: number;
   sort?: string;
   inStock?: boolean;
+  /** Brand slug. A parent brand also matches the products of its sub-brands. */
+  brand?: string;
 };
 export const products: Product[] = [
   [
@@ -243,6 +250,8 @@ export const products: Product[] = [
     minQuantity: 1,
     maxQuantity: stock,
     brand,
+    brandSlug: brandSlugOf(brand),
+    brandParentSlug: null,
     sku: `MIS-${String(index + 1).padStart(4, "0")}`,
     specs: [
       {
@@ -260,6 +269,14 @@ export const products: Product[] = [
   };
 });
 
+/** URL slug for a brand name, matching the database slug rule ([a-z0-9] words joined by "-"). */
+export function brandSlugOf(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 export function filterProducts(
   items: Product[],
   query: CatalogQuery,
@@ -271,6 +288,9 @@ export function filterProducts(
       (query.subcategory === undefined ||
         p.subcategory === query.subcategory) &&
       (!query.inStock || isAvailable(p)) &&
+      (query.brand === undefined ||
+        p.brandSlug === query.brand ||
+        p.brandParentSlug === query.brand) &&
       (!q ||
         [
           p.name.en,

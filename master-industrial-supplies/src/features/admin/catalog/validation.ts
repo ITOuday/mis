@@ -221,3 +221,101 @@ export function formatPriceInput(value: string | number) {
   const n = Number(value);
   return Number.isFinite(n) ? n.toFixed(3) : String(value);
 }
+
+// ------------------------------------------------------------------ brands
+
+export type BrandInput = {
+  name: string;
+  name_ar: string;
+  parent_id: string | null;
+  website_url: string;
+  sort_order: string;
+};
+
+/** Same rule as the database check: https only, a host name, no spaces. */
+export const WEBSITE_PATTERN =
+  /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[^\s]*)?$/;
+
+export function validateBrand(input: BrandInput): Errors {
+  const errors: Errors = {};
+  text(errors, "name", input.name, 100, true);
+  if (!errors["name"] && !slugify(input.name))
+    errors["name"] = [
+      "Use Latin letters or numbers in the name (it also makes the brand's web address).",
+      "استخدم أحرفاً لاتينية أو أرقاماً في الاسم (يُستخدم أيضاً في عنوان صفحة العلامة).",
+    ];
+  text(errors, "name_ar", input.name_ar, 100, false);
+  const website = input.website_url.trim();
+  if (website && (website.length > 300 || !WEBSITE_PATTERN.test(website)))
+    errors["website_url"] = [
+      "Enter a full https:// address, or leave empty.",
+      "أدخل عنواناً كاملاً يبدأ بـ https://، أو اتركه فارغاً.",
+    ];
+  const order = input.sort_order.trim();
+  if (order && (!/^\d{1,4}$/.test(order) || Number(order) > 9999))
+    errors["sort_order"] = [
+      "Enter a whole number from 0 to 9999.",
+      "أدخل عدداً صحيحاً من 0 إلى 9999.",
+    ];
+  return errors;
+}
+
+export const LOGO_TYPES = ["image/png", "image/webp", "image/svg+xml"] as const;
+export type LogoType = (typeof LOGO_TYPES)[number];
+export const MAX_LOGO_BYTES = 1024 * 1024;
+export const LOGO_EXTENSION: Record<LogoType, string> = {
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+};
+
+export type LogoFileError = "logo_type" | "logo_too_large" | "image_empty";
+
+/** Type and size checks before upload (Storage enforces the same limits). */
+export function checkLogoFile(file: {
+  type: string;
+  size: number;
+}): LogoFileError | null {
+  if (!(LOGO_TYPES as readonly string[]).includes(file.type))
+    return "logo_type";
+  if (file.size <= 0) return "image_empty";
+  if (file.size > MAX_LOGO_BYTES) return "logo_too_large";
+  return null;
+}
+
+/** Detects PNG, WebP or SVG from the file's content (the declared type can lie). */
+export function sniffLogoType(bytes: Uint8Array): LogoType | null {
+  const raster = sniffImageType(bytes.subarray(0, 16));
+  if (raster === "image/png" || raster === "image/webp") return raster;
+  if (raster) return null;
+  const head = new TextDecoder()
+    .decode(bytes.subarray(0, 4096))
+    .replace(/<\?xml[\s\S]*?\?>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<!DOCTYPE[^>]*>/gi, "")
+    .trimStart();
+  return /^<svg[\s>]/i.test(head) ? "image/svg+xml" : null;
+}
+
+/**
+ * Rejects SVG files that could run code or load other content when opened directly.
+ * Official logo files never need scripts, event handlers, embedded HTML or external links.
+ */
+export function checkSvgLogo(svg: string): boolean {
+  return !(
+    /<script[\s>/]/i.test(svg) ||
+    /<foreignObject[\s>/]/i.test(svg) ||
+    /<(iframe|embed|object|audio|video|animate|set)[\s>/]/i.test(svg) ||
+    /\son[a-z]+\s*=/i.test(svg) ||
+    /javascript:/i.test(svg) ||
+    /<!ENTITY/i.test(svg) ||
+    /(?:xlink:)?href\s*=\s*["']\s*(?!#)/i.test(svg)
+  );
+}
+
+/** Storage object path for a new logo. The file name is generated, never taken from the upload. */
+export function logoObjectPath(brandId: string, type: LogoType, id: string) {
+  if (!/^[0-9a-f-]{36}$/.test(brandId) || !/^[0-9a-f-]{36}$/.test(id))
+    throw new Error("invalid id");
+  return `brands/${brandId}/${id}.${LOGO_EXTENSION[type]}`;
+}

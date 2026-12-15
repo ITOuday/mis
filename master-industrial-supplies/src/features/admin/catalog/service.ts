@@ -1,11 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   checkImageFile,
+  checkLogoFile,
+  checkSvgLogo,
   formatPriceInput,
+  logoObjectPath,
+  type BrandInput,
   imageObjectPath,
   normalizeSku,
   slugify,
   sniffImageType,
+  sniffLogoType,
   type ProductInput,
   type SpecRow,
   type VariantInput,
@@ -31,6 +36,19 @@ export type BrandOption = {
   name: string;
   name_ar: string | null;
   is_active: boolean;
+};
+/** A brand as staff manage it (including archived brands). */
+export type BrandRecord = {
+  id: string;
+  slug: string;
+  name: string;
+  name_ar: string | null;
+  is_active: boolean;
+  parent_id: string | null;
+  logo_path: string | null;
+  logo_url: string | null;
+  website_url: string | null;
+  sort_order: number;
 };
 export type Inventory = {
   on_hand: number;
@@ -100,6 +118,12 @@ export type CatalogErrorCode =
   | "variant_not_found"
   | "media_not_found"
   | "invalid_media_order"
+  | "brand_parent_too_deep"
+  | "brand_has_sub_brands"
+  | "brand_parent_not_found"
+  | "logo_type"
+  | "logo_too_large"
+  | "logo_unsafe"
   | "image_type"
   | "image_too_large"
   | "image_empty"
@@ -122,6 +146,9 @@ const serverCodes = new Set<string>([
   "variant_not_found",
   "media_not_found",
   "invalid_media_order",
+  "brand_parent_too_deep",
+  "brand_has_sub_brands",
+  "brand_parent_not_found",
 ]);
 
 export class CatalogError extends Error {
@@ -186,9 +213,18 @@ export type CatalogAdminApi = {
   reorderImages: (productId: string, mediaIds: string[]) => Promise<void>;
   setPrimaryImage: (mediaId: string) => Promise<void>;
   deleteImage: (productId: string, media: MediaRecord) => Promise<void>;
+  listBrandRecords: () => Promise<BrandRecord[]>;
+  /** Creates a brand (id null) or updates one. Returns the brand id. */
+  saveBrand: (id: string | null, input: BrandInput) => Promise<string>;
+  setBrandActive: (id: string, active: boolean) => Promise<void>;
+  uploadBrandLogo: (brand: BrandRecord, file: File) => Promise<void>;
+  removeBrandLogo: (brand: BrandRecord) => Promise<void>;
 };
 
 const BUCKET = "product-images";
+const LOGO_BUCKET = "brand-logos";
+const brandColumnsSelect =
+  "id, slug, name, name_ar, is_active, parent_id, logo_path, website_url, sort_order";
 
 const one = <T>(value: T | T[] | null | undefined): T | null =>
   Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
@@ -263,6 +299,16 @@ async function readImage(file: File) {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
   return { type, width, height, sha256 };
+}
+
+function brandColumns(input: BrandInput) {
+  return {
+    name: input.name.trim(),
+    name_ar: nullable(input.name_ar),
+    parent_id: input.parent_id || null,
+    website_url: nullable(input.website_url),
+    sort_order: Number(input.sort_order.trim() || "0"),
+  };
 }
 
 export function supabaseCatalogAdminApi(
@@ -610,6 +656,105 @@ export function supabaseCatalogAdminApi(
             client.rpc("set_primary_product_media", { p_media_id: next[0].id }),
           );
       }
+    },
+    async listBrandRecords() {
+      const rows = (await run(
+        client
+          .from("brands")
+          .select(brandColumnsSelect)
+          .order("sort_order")
+          .order("name"),
+      )) as Array<Omit<BrandRecord, "logo_url">> | null;
+      return (rows ?? []).map((row) => ({
+        ...row,
+        logo_url: row.logo_path
+          ? client.storage.from(LOGO_BUCKET).getPublicUrl(row.logo_path).data
+              .publicUrl
+          : null,
+      }));
+    },
+    async saveBrand(id, input) {
+      const columns = brandColumns(input);
+      if (id) {
+        const rows = await run(
+          client.from("brands").update(columns).eq("id", id).select("id"),
+        );
+        if (!rows?.length) throw new CatalogError("not_authorized");
+        return id;
+      }
+      const row = await run(
+        client
+          .from("brands")
+          .insert({ ...columns, slug: slugify(columns.name) || "brand" })
+          .select("id")
+          .single(),
+      );
+      return (row as { id: string }).id;
+    },
+    async setBrandActive(id, active) {
+      const rows = await run(
+        client
+          .from("brands")
+          .update({ is_active: active })
+          .eq("id", id)
+          .select("id"),
+      );
+      if (!rows?.length) throw new CatalogError("not_authorized");
+    },
+    async uploadBrandLogo(brand, file) {
+      const problem = checkLogoFile(file);
+      if (problem) throw new CatalogError(problem);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const type = sniffLogoType(bytes);
+      if (!type || type !== file.type) throw new CatalogError("logo_type");
+      if (
+        type === "image/svg+xml" &&
+        !checkSvgLogo(new TextDecoder().decode(bytes))
+      )
+        throw new CatalogError("logo_unsafe");
+      const path = logoObjectPath(brand.id, type, crypto.randomUUID());
+      const upload = await client.storage
+        .from(LOGO_BUCKET)
+        .upload(path, file, { contentType: type, upsert: false });
+      if (upload.error) {
+        const status = Number(
+          (upload.error as { statusCode?: string | number }).statusCode,
+        );
+        if (status === 413) throw new CatalogError("logo_too_large");
+        if (status === 415) throw new CatalogError("logo_type");
+        if (status === 401 || status === 403)
+          throw new CatalogError("not_authorized");
+        throw new CatalogError("upload_failed");
+      }
+      try {
+        const rows = await run(
+          client
+            .from("brands")
+            .update({ logo_path: path })
+            .eq("id", brand.id)
+            .select("id"),
+        );
+        if (!rows?.length) throw new CatalogError("not_authorized");
+      } catch (error) {
+        await client.storage.from(LOGO_BUCKET).remove([path]);
+        throw error;
+      }
+      // The previous logo is no longer referenced. If removing it fails, it stays as an unused
+      // file that nothing links to.
+      if (brand.logo_path)
+        await client.storage.from(LOGO_BUCKET).remove([brand.logo_path]);
+    },
+    async removeBrandLogo(brand) {
+      if (!brand.logo_path) return;
+      const rows = await run(
+        client
+          .from("brands")
+          .update({ logo_path: null })
+          .eq("id", brand.id)
+          .select("id"),
+      );
+      if (!rows?.length) throw new CatalogError("not_authorized");
+      await client.storage.from(LOGO_BUCKET).remove([brand.logo_path]);
     },
   };
 }

@@ -561,6 +561,56 @@ Hosted rollout (2026-12-15):
 - The actions have not yet been clicked through on hosted: no open (placed or shipped) order
   exists there.
 
+## P3 brands on the storefront (2026-12-15, branch `claude/brands-storefront`)
+
+Owner decisions (2026-12-15):
+- Henkel is a parent brand; LOCTITE, BONDERITE and TEROSON are separate brands linked to it.
+  No other Henkel brands for now.
+- Confirmed readings: "TEROSAN" = TEROSON, "BESSE" = BESSEY, Bosch = Bosch Professional,
+  MICROTECH = MICROTECH precision measuring instruments.
+- Intersystem is left out for now (company not identified); staff can add it from `/admin`.
+- KNIPEX VDE gets no separate feature: VDE products are simply KNIPEX products.
+
+Files:
+- Migration `supabase/migrations/20261216150000_brands_storefront.sql` (forward-only):
+  - `brands` gains `parent_id` (one level only: a sub-brand cannot be a parent and a brand with
+    sub-brands cannot get a parent; enforced by the `SECURITY INVOKER` trigger
+    `app_private.check_brand_parent`, errors `brand_parent_too_deep`, `brand_has_sub_brands`,
+    `brand_parent_not_found`), `logo_path`, `website_url` (https only), `sort_order` (0–9999),
+    and length checks on name (100), name_ar (100) and slug (80). Staff get UPDATE on the new
+    columns; the audit trigger now also fires for them. Still no DELETE grant.
+  - Storage: PUBLIC bucket `brand-logos` (1 MB, PNG/WebP/SVG). Logos are served by public URL.
+    Staff only may upload, only to `brands/<existing brand uuid>/<[a-z0-9_-] name>.(png|webp|svg)`;
+    no overwrite (no UPDATE policy); delete only once no brand points at the object; listing is
+    staff only. Restrictive policies require `logo_path` to point at an uploaded object.
+  - No `SECURITY DEFINER` function; anon can execute nothing new.
+- Seed `supabase/migrations/20261216150100_brands_seed.sql`: Henkel (10), LOCTITE (11),
+  BONDERITE (12), TEROSON (13), KNIPEX (20), Wera (30), SHOWA (40), HAZET (50),
+  Bosch Professional (60), MICROTECH (70), BESSEY (80), with Arabic names. No logos and no
+  websites. Re-running is a no-op; a slug that exists with different values raises.
+- Rollback: `supabase/rollback/20261216150000_brands_storefront.rollback.sql` (manual; refuses if
+  logos, websites, staff-made parent links or products using a seeded brand exist).
+- Tests: `supabase/tests/brands.test.sql` (53 pgTAP). `catalog_foundation` test 6 now ignores the
+  reviewed brand seed. Local results on PostgreSQL 16.15 with the stub: admin_catalog 93/93,
+  brands 53/53, catalog_foundation 53/53, order_cancel 53/53, order_delivery_survey 45/45,
+  orders_checkout 93/93; also when both new files are applied in one transaction; rollback then
+  reapply is clean.
+- Storefront: `/brands` page (logo tiles, sub-brands under their parent, trademark note); "Our
+  brands" strip on the home page; "Brands" in the header and footer; `/shop?brand=<slug>` filter
+  with a brand banner (logo, parent link, sub-brands, website). A parent brand's page includes
+  its sub-brands' products. The brand on product pages links to its products. Files:
+  `src/features/store/brands.ts`, `BrandsPage.tsx`, `src/routes/brands.tsx`.
+- Admin: `/admin` → Catalog → Brands (`src/features/admin/catalog/BrandsAdmin.tsx`): create and
+  edit names, Arabic name, parent, display order and website; upload/replace/remove the logo;
+  archive/restore. It lists the logos still missing. The client checks logo type by content and
+  rejects SVGs with scripts, event handlers, embedded content or external links.
+  Shared helpers moved to `src/features/admin/catalog/shared.ts` and `fields.tsx`.
+- Vitest: `src/test/brands.test.tsx` (10) and brand cases in `src/test/admin-catalog.test.tsx`.
+
+Logos: none are uploaded yet. The cloud environment cannot reach brand websites, so the owner
+will provide the official files (SVG or transparent PNG from each brand's site or media kit)
+for all 11 brands, to upload unaltered from `/admin` → Catalog → Brands.
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

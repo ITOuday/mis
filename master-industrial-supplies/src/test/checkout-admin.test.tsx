@@ -36,6 +36,8 @@ const liveProduct: Product = {
   minQuantity: 1,
   maxQuantity: 999,
   brand: "",
+  brandSlug: null,
+  brandParentSlug: null,
   specs: [],
 };
 vi.mock("@/features/store/catalog", async (importOriginal) => {

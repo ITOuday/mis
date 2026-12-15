@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -13,10 +13,8 @@ import {
 import { useStore } from "@/features/store/state";
 import { button, input, panel, useText } from "@/features/store/ui";
 import {
-  toCatalogError,
   type BrandOption,
   type CatalogAdminApi,
-  type CatalogErrorCode,
   type CategoryOption,
   type MediaRecord,
   type ProductRecord,
@@ -37,156 +35,21 @@ import {
   type SpecRow,
   type VariantInput,
 } from "./validation";
+import {
+  attempt,
+  catalogKey,
+  danger,
+  errorMessage,
+  say,
+  secondary,
+  type Text,
+} from "./shared";
+import { Feedback, Field, FieldError } from "./fields";
+import { BrandsAdmin } from "./BrandsAdmin";
 
 // Staff catalog management. Everything shown here is also enforced by the database: RLS and
 // column grants for edits, a checked status lifecycle, adjust_stock() for inventory, and Storage
 // policies for images. Hiding a control never grants or removes a permission.
-
-type Text = (en: string, ar: string) => string;
-const say = (text: Text, m: Message) => text(m[0], m[1]);
-const secondary =
-  "inline-flex items-center justify-center gap-2 border px-4 py-2 text-sm font-semibold hover:border-primary disabled:cursor-not-allowed disabled:opacity-40";
-const danger =
-  "inline-flex items-center justify-center gap-2 border border-destructive px-4 py-2 text-sm font-semibold text-destructive disabled:opacity-40";
-const catalogKey = ["admin", "catalog"] as const;
-
-function errorMessage(code: CatalogErrorCode): Message {
-  switch (code) {
-    case "not_authorized":
-    case "not_authenticated":
-      return [
-        "You are not authorized to change the catalog.",
-        "ليست لديك صلاحية تعديل الكتالوج.",
-      ];
-    case "duplicate_sku":
-      return ["This SKU is already used.", "رمز الصنف (SKU) مستخدم مسبقاً."];
-    case "duplicate_slug":
-      return [
-        "This URL slug is already used by another product.",
-        "هذا المعرّف مستخدم لمنتج آخر.",
-      ];
-    case "duplicate_brand":
-      return [
-        "A brand with this name already exists.",
-        "توجد علامة بهذا الاسم.",
-      ];
-    case "invalid_status_transition":
-      return [
-        "That status change is not allowed. Restore an archived product to draft first.",
-        "تغيير الحالة هذا غير مسموح. أعد المنتج المؤرشف إلى مسودة أولاً.",
-      ];
-    case "publish_requires_default_variant":
-      return [
-        "Add an active default variant before publishing.",
-        "أضف صنفاً افتراضياً نشطاً قبل النشر.",
-      ];
-    case "reason_required":
-      return ["A reason is required.", "السبب مطلوب."];
-    case "invalid_quantity":
-      return ["Enter valid whole numbers.", "أدخل أعداداً صحيحة."];
-    case "stock_changed":
-      return [
-        "Stock changed since you opened this form. Reload and try again.",
-        "تغير المخزون منذ فتح النموذج. أعد التحميل وحاول مجدداً.",
-      ];
-    case "below_reserved":
-      return [
-        "On-hand cannot be below the quantity reserved by orders.",
-        "لا يمكن أن تقل الكمية المتوفرة عن الكمية المحجوزة للطلبات.",
-      ];
-    case "image_type":
-      return [
-        "Only JPEG, PNG or WebP images are accepted.",
-        "تُقبل صور JPEG أو PNG أو WebP فقط.",
-      ];
-    case "image_too_large":
-      return [
-        `The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
-        `حجم الصورة أكبر من ${MAX_IMAGE_BYTES / 1024 / 1024} ميغابايت.`,
-      ];
-    case "image_empty":
-    case "image_unreadable":
-      return ["The image could not be read.", "تعذرت قراءة الصورة."];
-    case "upload_failed":
-      return [
-        "The upload failed. Nothing was saved; try again.",
-        "فشل الرفع. لم يُحفظ شيء؛ حاول مجدداً.",
-      ];
-    case "invalid_input":
-      return [
-        "Some values were rejected. Check the form.",
-        "تم رفض بعض القيم. راجع النموذج.",
-      ];
-    case "network":
-      return [
-        "Network problem. Check your connection and retry.",
-        "مشكلة في الاتصال. تحقق من الشبكة وأعد المحاولة.",
-      ];
-    default:
-      return [
-        "Something went wrong. Nothing was changed; you can retry.",
-        "حدث خطأ. لم يتغير شيء؛ يمكنك إعادة المحاولة.",
-      ];
-  }
-}
-
-/** Runs an action and returns a user-facing error message, or null on success. */
-async function attempt(action: () => Promise<unknown>) {
-  try {
-    await action();
-    return null;
-  } catch (error) {
-    return errorMessage(toCatalogError(error).code);
-  }
-}
-
-function Feedback({ error, ok }: { error: Message | null; ok?: string }) {
-  const text = useText();
-  if (error)
-    return (
-      <p
-        role="alert"
-        className="border border-destructive p-3 text-sm text-destructive"
-      >
-        {say(text, error)}
-      </p>
-    );
-  if (ok)
-    return (
-      <p
-        role="status"
-        className="border-s-4 border-primary bg-accent p-3 text-sm"
-      >
-        {ok}
-      </p>
-    );
-  return null;
-}
-
-function FieldError({ error }: { error?: Message | undefined }) {
-  const text = useText();
-  return error ? (
-    <span className="block text-xs text-destructive">{say(text, error)}</span>
-  ) : null;
-}
-
-function Field({
-  label,
-  error,
-  children,
-}: {
-  label: string;
-  error?: Message | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <label className="block space-y-1 text-sm">
-      <span className="font-semibold">{label}</span>
-      {children}
-      <FieldError error={error} />
-    </label>
-  );
-}
 
 export function StatusBadge({ status }: { status: ProductStatus }) {
   const text = useText();
@@ -242,18 +105,47 @@ function CategoryOptions({ categories }: { categories: CategoryOption[] }) {
 // ------------------------------------------------------------------ entry
 
 export function CatalogAdmin({ api }: { api: CatalogAdminApi }) {
+  const text = useText();
+  const [section, setSection] = useState<"products" | "brands">("products");
   const [editing, setEditing] = useState<string | null>(null);
-  if (editing)
-    return (
-      <ProductEditor
-        key={editing}
-        api={api}
-        productId={editing === "new" ? null : editing}
-        onBack={() => setEditing(null)}
-        onCreated={setEditing}
-      />
-    );
-  return <ProductList api={api} onOpen={setEditing} />;
+  const tab = (value: typeof section, label: string) => (
+    <button
+      role="tab"
+      aria-selected={section === value}
+      className={`border-b-2 px-4 py-2 text-sm font-semibold ${section === value ? "border-primary text-primary" : "border-transparent"}`}
+      onClick={() => {
+        setEditing(null);
+        setSection(value);
+      }}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="space-y-5">
+      <div
+        role="tablist"
+        aria-label={text("Catalog sections", "أقسام الكتالوج")}
+        className="flex gap-2 border-b"
+      >
+        {tab("products", text("Products", "المنتجات"))}
+        {tab("brands", text("Brands", "العلامات التجارية"))}
+      </div>
+      {section === "brands" ? (
+        <BrandsAdmin api={api} />
+      ) : editing ? (
+        <ProductEditor
+          key={editing}
+          api={api}
+          productId={editing === "new" ? null : editing}
+          onBack={() => setEditing(null)}
+          onCreated={setEditing}
+        />
+      ) : (
+        <ProductList api={api} onOpen={setEditing} />
+      )}
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ list

@@ -17,11 +17,13 @@ select is((select count(*)::int from categories where kind = 'subcategory'
 -- Data added after the migrations (e.g. recorded TEST rows on hosted) is ignored: anything a migration
 -- seeded would be at least as old as the category seed, which runs in one statement (one created_at).
 select is((select count(*)::int from products where created_at <= (select min(created_at) from categories))
-        + (select count(*)::int from brands where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from brands where created_at <= (select min(created_at) from categories)
+           and slug not in ('henkel', 'loctite', 'bonderite', 'teroson', 'knipex', 'wera', 'showa', 'hazet',
+                            'bosch-professional', 'microtech', 'bessey'))
         + (select count(*)::int from product_variants where created_at <= (select min(created_at) from categories))
         + (select count(*)::int from product_media where created_at <= (select min(created_at) from categories))
         + (select count(*)::int from staff_members where granted_at <= (select min(created_at) from categories)),
-          0, 'no products, brands, variants, media or staff are seeded');
+          0, 'no products, variants, media or staff are seeded, and no brands beyond the reviewed brand seed');
 select ok((select bool_and(is_active and is_public) from categories), 'all seeded categories are active and public');
 
 -- ---------------------------------------------------------------- hierarchy and ordering

@@ -147,6 +147,12 @@ export function SiteHeader() {
           <a href="/shop" className="shrink-0 font-bold text-primary">
             {t.all}
           </a>
+          <a
+            href="/brands"
+            className="shrink-0 font-semibold hover:text-primary"
+          >
+            {text("Brands", "العلامات")}
+          </a>
           {t.catList.map((name, i) => (
             <a
               key={name}
@@ -200,6 +206,7 @@ export function SiteFooter() {
       title: text("Explore", "استكشف"),
       links: [
         ["/shop", "Shop all products", "كل المنتجات"],
+        ["/brands", "Our brands", "علاماتنا التجارية"],
         ["/account", "Professional account", "حساب مهني"],
         ["/quote", "Request a quote", "اطلب عرض سعر"],
         ["/cart", "Your cart", "سلتك"],
@@ -369,9 +376,11 @@ export function ProductCard({ product: p }: { product: Product }) {
         aria-label={p.name[lang]}
       >
         <Icon className="h-20 w-20 text-secondary/60" strokeWidth={1} />
-        <span className="absolute start-3 top-3 border bg-card px-2 py-1 text-[10px] font-bold uppercase">
-          {p.brand}
-        </span>
+        {p.brand && (
+          <span className="absolute start-3 top-3 border bg-card px-2 py-1 text-[10px] font-bold uppercase">
+            {p.brand}
+          </span>
+        )}
       </a>
       <div className="flex flex-1 flex-col p-4">
         <a

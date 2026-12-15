@@ -15,6 +15,7 @@ import {
   availabilityLabel,
   useText,
 } from "./ui";
+import { brandHref } from "./brands";
 
 export function ProductPage({ id }: { id: string }) {
   const { lang, add } = useStore();
@@ -91,7 +92,15 @@ export function ProductPage({ id }: { id: string }) {
         </div>
         <div className={panel}>
           <p className="text-xs font-bold uppercase tracking-widest text-primary">
-            {p.brand} · {p.sku}
+            {p.brand && p.brandSlug ? (
+              <a href={brandHref(p.brandSlug)} className="hover:underline">
+                {p.brand}
+              </a>
+            ) : (
+              p.brand
+            )}
+            {p.brand ? " · " : ""}
+            {p.sku}
           </p>
           <h2 className="mt-4 font-display text-3xl font-bold">
             {p.name[lang]}

@@ -14,9 +14,14 @@ select is((select array_agg(sort_order order by sort_order) from categories wher
           array[0,1,2,3,4,5,6,7]::smallint[], 'department sort orders are 0..7');
 select is((select count(*)::int from categories where kind = 'subcategory'
            and sort_order not between 0 and 3), 0, 'subcategory sort orders are 0..3');
-select is((select count(*)::int from products) + (select count(*)::int from brands)
-        + (select count(*)::int from product_variants) + (select count(*)::int from product_media)
-        + (select count(*)::int from staff_members), 0, 'no products, brands, variants, media or staff are seeded');
+-- Data added after the migrations (e.g. recorded TEST rows on hosted) is ignored: anything a migration
+-- seeded would be at least as old as the category seed, which runs in one statement (one created_at).
+select is((select count(*)::int from products where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from brands where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from product_variants where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from product_media where created_at <= (select min(created_at) from categories))
+        + (select count(*)::int from staff_members where granted_at <= (select min(created_at) from categories)),
+          0, 'no products, brands, variants, media or staff are seeded');
 select ok((select bool_and(is_active and is_public) from categories), 'all seeded categories are active and public');
 
 -- ---------------------------------------------------------------- hierarchy and ordering
@@ -156,7 +161,9 @@ reset role;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
 set local role authenticated;
 select is((select count(*)::int from staff_members), 1, 'staff see only their own staff row');
-select is((select count(*)::int from products), 2, 'catalog_manager sees drafts');
+select is((select count(*)::int from products
+           where id in ('20000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002')),
+          2, 'catalog_manager sees drafts');
 select lives_ok($$ insert into brands (slug, name) values ('mgr-brand', 'Manager Brand') $$, 'catalog_manager can insert');
 select lives_ok($$ update products set name_en = 'Renamed' where slug = 'test-draft' $$, 'catalog_manager can update');
 select throws_ok($$ delete from products where slug = 'test-draft' $$, '42501', null, 'catalog_manager cannot delete products');

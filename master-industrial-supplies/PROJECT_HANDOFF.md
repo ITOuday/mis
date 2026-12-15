@@ -390,6 +390,16 @@ Hosted rollout (2026-12-15, approved by the owner):
   - `orders_checkout` aborts on a scalar subquery over all orders, because order MIS-000003
     exists. It passes 93/93 locally.
   - Making those suites independent of hosted data is a follow-up.
+- Follow-up done (2026-12-15, tests only, no migration changed): the affected assertions are
+  now scoped to each suite's own fixture IDs. `catalog_foundation` test 6 counts only catalog
+  and staff rows at least as old as the category seed (anything a migration seeded), and
+  test 39 counts the two fixture products. In `orders_checkout`, the owner and admin queries
+  and the direct-write checks on `orders`, `order_items`, `order_emails`, `stock_movements` and
+  `inventory_levels` now filter on the suite's orders or variants. Verified locally on
+  PostgreSQL 17.12 with the stub, both on an empty database and with a local stand-in for the
+  hosted TEST data (archived product + variant, one admin, 2 ledger rows, order MIS-000003):
+  `admin_catalog` 93/93, `catalog_foundation` 53/53, `orders_checkout` 93/93 in both cases.
+  Not yet re-run against hosted.
 - Applied in one committed transaction. `schema_migrations` records version `20261215230000`,
   name `admin_catalog_management`.
 - Verified after applying:

@@ -19,7 +19,6 @@ import {
   ChevronDown,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import logo from "@/assets/mis_logo.jpg.asset.json";
 import { useStore } from "./state";
 import { T } from "./translations";
 import { catalogSource, isAvailable, type Product } from "./catalog";
@@ -108,7 +107,7 @@ export function SiteHeader() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-4">
           <a href="/" aria-label={text("Home", "الرئيسية")}>
             <img
-              src={logo.url}
+              src="/mis-logo.jpg"
               alt="Master Industrial Supplies"
               width={180}
               height={60}

@@ -236,10 +236,17 @@ export function CatalogPage({
           ) : !data?.length ? (
             <Empty
               title={text("No products found", "لم يتم العثور على منتجات")}
-              description={text(
-                "Try another search or remove a filter.",
-                "جرّب بحثاً آخر أو احذف أحد الفلاتر.",
-              )}
+              description={
+                query.q
+                  ? text(
+                      "Check the spelling, use fewer words, or search by brand or product reference (for example a SKU). Removing a filter can also help.",
+                      "تحقق من الإملاء، أو استخدم كلمات أقل، أو ابحث باسم العلامة أو مرجع المنتج (مثل رمز الصنف). كما يمكن أن يساعد حذف أحد الفلاتر.",
+                    )
+                  : text(
+                      "Try another search or remove a filter.",
+                      "جرّب بحثاً آخر أو احذف أحد الفلاتر.",
+                    )
+              }
             />
           ) : (
             <>

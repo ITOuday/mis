@@ -628,6 +628,34 @@ Logos: none are uploaded yet. The cloud environment cannot reach brand websites,
 will provide the official files (SVG or transparent PNG from each brand's site or media kit)
 for all 11 brands, to upload unaltered from `/admin` → Catalog → Brands.
 
+## Search, product images and more TEST products (2026-12-15, branch `claude/brands-storefront`)
+
+- Search (`src/features/store/search.ts`): text is normalized (case, Latin accents, Arabic
+  diacritics and letter variants أ/إ/آ→ا, ة→ه, ى→ي, Arabic-Indic digits); every word must match
+  somewhere in the name (EN/AR), SKU, brand, parent brand, department, subcategory or spec values,
+  in any order; "50ml" finds "50 ml" and "mis0002" finds "MIS-0002". Without an explicit price
+  sort, results are ranked (exact SKU, name starts with, name contains, word starts).
+- Header search (`src/features/store/SearchBox.tsx`): still a plain GET form to `/search`; with
+  JavaScript it suggests up to 5 products (photo or department icon, brand, SKU, price), matching
+  brands and departments/subcategories, plus "See all results". WAI-ARIA combobox (arrow keys,
+  Enter, Escape), clear button, empty searches are not submitted, and the box shows the current
+  term on `/search`. The catalog is fetched once on first focus and searched in the browser.
+- Product images on the storefront: the catalog query embeds `product_media` and signs the photo
+  URLs of the private `product-images` bucket in one request (1 hour). Cards show the primary
+  photo; the product page shows a gallery with thumbnails. Products without photos keep the
+  department icon.
+- Shared class names and department icons moved to `src/features/store/styles.ts` (re-exported
+  from `ui.tsx`).
+- Hosted TEST data added on 2026-12-15 (owner request), all `TEST ONLY` and public, each with an
+  inventory row and an `adjustment` ledger row ("TEST ONLY: initial stock for preview testing"):
+  `test-only-combination-pliers` (KNIPEX, TEST-ONLY-0002, 45.500, 20),
+  `test-only-screwdriver-set` (Wera, TEST-ONLY-0003, 62.000, 4 → low stock),
+  `test-only-nitrile-work-gloves` (SHOWA, TEST-ONLY-0004, 8.750, 100),
+  `test-only-threadlocker` (LOCTITE, TEST-ONLY-0005, 38.250, 12). Archive them before launch.
+  Their sample images ("TEST ONLY · SAMPLE IMAGE") must be uploaded by staff in `/admin`: the
+  cloud session has no staff login and must not use the service-role key.
+- Tests: `src/test/search.test.tsx` (10).
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

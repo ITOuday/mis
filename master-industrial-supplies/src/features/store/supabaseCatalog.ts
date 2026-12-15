@@ -5,7 +5,11 @@ import type { CatalogService, Product } from "./catalog";
 // Reads the live catalog. Row level security returns only public products and variants to
 // customers; staff can read drafts, so the storefront filters on is_public explicitly.
 const productSelect =
-  "id, slug, name_en, name_ar, specs, is_public, brand:brands(slug, name, parent_id), category:categories!products_category_fk(legacy_index), variants:product_variants(id, sku, price_lyd, stock_status, min_order_qty, is_default, is_public)";
+  "id, slug, name_en, name_ar, specs, is_public, brand:brands(slug, name, parent_id), category:categories!products_category_fk(legacy_index), variants:product_variants(id, sku, price_lyd, stock_status, min_order_qty, is_default, is_public), media:product_media(object_path, kind, variant_id, is_primary, sort_order, alt_en, alt_ar)";
+
+const IMAGE_BUCKET = "product-images";
+// Signed image links last an hour; the catalog query is refetched long before that.
+const IMAGE_URL_TTL = 60 * 60;
 
 const localizedText = z.string().trim().min(1);
 const specSchema = z
@@ -46,7 +50,35 @@ const productRowSchema = z.object({
     .nullable(),
   category: z.object({ legacy_index: z.string().nullable() }).nullable(),
   variants: z.array(variantSchema),
+  media: z
+    .array(
+      z.object({
+        object_path: z.string(),
+        kind: z.string(),
+        variant_id: z.string().nullable(),
+        is_primary: z.boolean(),
+        sort_order: z.number(),
+        alt_en: z.string().nullable(),
+        alt_ar: z.string().nullable(),
+      }),
+    )
+    .catch([]),
 });
+
+/** Storage paths of a product row's photos, primary first, then in display order. */
+export function imagePaths(row: unknown): string[] {
+  const media = productRowSchema.shape.media.parse(
+    (row as { media?: unknown } | null)?.media ?? [],
+  );
+  return media
+    .filter((m) => m.kind === "image" && m.variant_id === null)
+    .sort(
+      (a, b) =>
+        Number(b.is_primary) - Number(a.is_primary) ||
+        a.sort_order - b.sort_order,
+    )
+    .map((m) => m.object_path);
+}
 
 /**
  * Maps one database row to the storefront Product, or null if it cannot be sold.
@@ -55,6 +87,7 @@ const productRowSchema = z.object({
 export function mapProductRow(
   row: unknown,
   brandSlugs: ReadonlyMap<string, string> = new Map(),
+  imageUrls: ReadonlyMap<string, string> = new Map(),
 ): Product | null {
   const parsed = productRowSchema.safeParse(row);
   if (!parsed.success || !parsed.data.is_public) return null;
@@ -81,6 +114,21 @@ export function mapProductRow(
     brandParentSlug: p.brand?.parent_id
       ? (brandSlugs.get(p.brand.parent_id) ?? null)
       : null,
+    images: imagePaths(row).flatMap((path) => {
+      const url = imageUrls.get(path);
+      const media = p.media.find((m) => m.object_path === path);
+      return url
+        ? [
+            {
+              url,
+              alt: {
+                en: media?.alt_en || p.name_en,
+                ar: media?.alt_ar || p.name_ar,
+              },
+            },
+          ]
+        : [];
+    }),
     specs: p.specs.flatMap((spec) => {
       const result = specSchema.safeParse(spec);
       return result.success ? [result.data] : [];
@@ -109,6 +157,18 @@ export function createSupabaseCatalog(
       ]),
     );
   }
+  // One request signs every photo of the listed products. A failure only hides the photos.
+  async function signImages(rows: unknown[]) {
+    const paths = rows.flatMap((row) => imagePaths(row));
+    const urls = new Map<string, string>();
+    if (!paths.length) return urls;
+    const { data } = await client.storage
+      .from(IMAGE_BUCKET)
+      .createSignedUrls(paths, IMAGE_URL_TTL);
+    for (const item of data ?? [])
+      if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    return urls;
+  }
   return {
     async list(query) {
       const [result, slugs] = await Promise.all([
@@ -121,8 +181,10 @@ export function createSupabaseCatalog(
         brandSlugs(),
       ]);
       if (result.error) throw new Error(result.error.message);
+      const rows = (result.data ?? []) as unknown[];
+      const urls = await signImages(rows);
       return filter(
-        (result.data ?? []).flatMap((row) => mapProductRow(row, slugs) ?? []),
+        rows.flatMap((row) => mapProductRow(row, slugs, urls) ?? []),
         query,
       );
     },
@@ -137,7 +199,9 @@ export function createSupabaseCatalog(
         brandSlugs(),
       ]);
       if (result.error) throw new Error(result.error.message);
-      return result.data ? mapProductRow(result.data, slugs) : null;
+      if (!result.data) return null;
+      const urls = await signImages([result.data]);
+      return mapProductRow(result.data, slugs, urls);
     },
   };
 }

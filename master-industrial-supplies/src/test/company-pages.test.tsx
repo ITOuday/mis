@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StoreProvider } from "@/features/store/state";
 import {
   AboutPage,
@@ -18,7 +19,17 @@ async function render(node: ReactNode) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(<StoreProvider>{node}</StoreProvider>));
+  // The header search box loads suggestions through React Query, as in the app root.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <StoreProvider>{node}</StoreProvider>
+      </QueryClientProvider>,
+    ),
+  );
 }
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -74,7 +85,7 @@ describe("Company pages", () => {
     await render(<FaqPage />);
     expect(container.querySelectorAll("main details")).toHaveLength(10);
     const search = container.querySelector<HTMLInputElement>(
-      'input[type="search"]',
+      'main input[type="search"]',
     )!;
     await fill(search, "return and warranty");
     expect(container.querySelectorAll("main details")).toHaveLength(1);

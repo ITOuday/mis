@@ -39,6 +39,7 @@ const liveProduct: Product = {
   brandSlug: null,
   brandParentSlug: null,
   specs: [],
+  images: [],
 };
 vi.mock("@/features/store/catalog", async (importOriginal) => {
   const actual =

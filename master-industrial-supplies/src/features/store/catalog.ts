@@ -1,6 +1,6 @@
 import { supabase } from "@/features/auth/client";
 import { createSupabaseCatalog } from "./supabaseCatalog";
-import { T } from "./translations";
+import { searchProducts } from "./search";
 
 export type Lang = "en" | "ar";
 export type Localized = Record<Lang, string>;
@@ -30,6 +30,8 @@ export type Product = {
   /** Slug of the brand's parent brand (e.g. "henkel" for LOCTITE), if any. */
   brandParentSlug: string | null;
   specs: Array<{ label: Localized; value: Localized }>;
+  /** Product photos, primary first. Empty when none were uploaded. */
+  images: Array<{ url: string; alt: Localized }>;
 };
 export const isAvailable = (p: Pick<Product, "availability">) =>
   p.availability !== "out_of_stock";
@@ -252,6 +254,7 @@ export const products: Product[] = [
     brand,
     brandSlug: brandSlugOf(brand),
     brandParentSlug: null,
+    images: [],
     sku: `MIS-${String(index + 1).padStart(4, "0")}`,
     specs: [
       {
@@ -281,8 +284,7 @@ export function filterProducts(
   items: Product[],
   query: CatalogQuery,
 ): Product[] {
-  const q = query.q?.trim().toLocaleLowerCase() ?? "";
-  const result = items.filter(
+  const filtered = items.filter(
     (p) =>
       (query.category === undefined || p.category === query.category) &&
       (query.subcategory === undefined ||
@@ -290,17 +292,10 @@ export function filterProducts(
       (!query.inStock || isAvailable(p)) &&
       (query.brand === undefined ||
         p.brandSlug === query.brand ||
-        p.brandParentSlug === query.brand) &&
-      (!q ||
-        [
-          p.name.en,
-          p.name.ar,
-          p.sku,
-          p.brand,
-          T.en.catList[p.category],
-          T.ar.catList[p.category],
-        ].some((v) => v?.toLocaleLowerCase().includes(q))),
+        p.brandParentSlug === query.brand),
   );
+  // Matching ignores case, accents and Arabic letter variants; results come most relevant first.
+  const result = query.q ? searchProducts(filtered, query.q) : filtered;
   if (query.sort === "price-asc") result.sort((a, b) => a.price - b.price);
   if (query.sort === "price-desc") result.sort((a, b) => b.price - a.price);
   return result;

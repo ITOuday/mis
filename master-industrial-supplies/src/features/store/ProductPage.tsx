@@ -16,6 +16,7 @@ import {
   useText,
 } from "./ui";
 import { brandHref } from "./brands";
+import type { Product } from "./catalog";
 
 export function ProductPage({ id }: { id: string }) {
   const { lang, add } = useStore();
@@ -82,14 +83,21 @@ export function ProductPage({ id }: { id: string }) {
         {T[lang].subcategories[p.category]?.[p.subcategory]}
       </a>
       <div className="grid gap-8 md:grid-cols-2">
-        <div className="relative flex min-h-80 items-center justify-center border bg-muted">
-          <Icon size={160} strokeWidth={0.8} className="text-secondary/60" />
-          <span className="absolute bottom-4 text-xs text-muted-foreground">
-            {demo
-              ? text("Illustration · Demo product", "رسم توضيحي · منتج تجريبي")
-              : text("Illustration", "رسم توضيحي")}
-          </span>
-        </div>
+        {p.images.length ? (
+          <ProductGallery images={p.images} />
+        ) : (
+          <div className="relative flex min-h-80 items-center justify-center border bg-muted">
+            <Icon size={160} strokeWidth={0.8} className="text-secondary/60" />
+            <span className="absolute bottom-4 text-xs text-muted-foreground">
+              {demo
+                ? text(
+                    "Illustration · Demo product",
+                    "رسم توضيحي · منتج تجريبي",
+                  )
+                : text("Illustration", "رسم توضيحي")}
+            </span>
+          </div>
+        )}
         <div className={panel}>
           <p className="text-xs font-bold uppercase tracking-widest text-primary">
             {p.brand && p.brandSlug ? (
@@ -239,5 +247,48 @@ export function ProductPage({ id }: { id: string }) {
         </section>
       )}
     </StoreShell>
+  );
+}
+
+/** Main photo with clickable thumbnails (shown when there is more than one photo). */
+function ProductGallery({ images }: { images: Product["images"] }) {
+  const { lang } = useStore();
+  const text = useText();
+  const [index, setIndex] = useState(0);
+  const current = images[index] ?? images[0]!;
+  return (
+    <div className="space-y-3">
+      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden border bg-muted">
+        <img
+          src={current.url}
+          alt={current.alt[lang]}
+          className="h-full w-full object-contain"
+        />
+      </div>
+      {images.length > 1 && (
+        <ul
+          aria-label={text("Product photos", "صور المنتج")}
+          className="flex gap-2 overflow-x-auto"
+        >
+          {images.map((image, i) => (
+            <li key={image.url}>
+              <button
+                type="button"
+                aria-label={text(`Photo ${i + 1}`, `الصورة ${i + 1}`)}
+                aria-pressed={i === index}
+                onClick={() => setIndex(i)}
+                className={`block h-16 w-20 overflow-hidden border bg-muted ${i === index ? "border-primary outline outline-2 outline-primary" : ""}`}
+              >
+                <img
+                  src={image.url}
+                  alt=""
+                  className="h-full w-full object-contain"
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

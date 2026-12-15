@@ -1,29 +1,36 @@
-# Welcome to your Lovable project
+# Master Industrial Supplies
 
-This project was built with [Lovable](https://lovable.dev).
+This folder contains the current runnable storefront and admin frontend.
 
-## Build with Lovable
+## Run locally
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Install Bun if needed, then from this folder:
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev -- --port 8084
 ```
 
-## Built with
+The app runs at `http://localhost:8084`. Other useful commands:
 
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+```sh
+bun run test
+bun run lint
+bun run build
+```
+
+## Supabase configuration
+
+Create an ignored `.env.local` file here with `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` for account authentication. The app also
+supports `VITE_SUPABASE_ANON_KEY` for compatibility. Never commit `.env.local`,
+a service-role key, or a Resend secret.
+
+## Current status
+
+The catalog, prices, stock, and admin dashboard examples are demo content. The
+admin page is public and visual-only. The database does not yet contain
+persistent catalog, inventory, customer, order, or quote tables.
+
+See [PROJECT_HANDOFF.md](./PROJECT_HANDOFF.md) for completed work, setup
+history, and safe next steps.

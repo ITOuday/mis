@@ -4,22 +4,24 @@ import { Wrench } from "lucide-react";
 import { CategoryCard } from "@/components/CategoryCard";
 
 describe("CategoryCard", () => {
-  it("renders a native disclosure with its subcategories", () => {
+  it("renders a native disclosure with a category link", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToStaticMarkup(
       <CategoryCard
         id="tooling"
         name="Tooling"
         icon={Wrench}
-        subcategories={["Hand tools", "Power tools"]}
+        actionLabel="View category"
       />,
     );
     const details = container.querySelector("details")!;
     expect(details.id).toBe("tooling");
     expect(details.open).toBe(false);
     expect(details.querySelector("summary")?.textContent).toBe("Tooling");
-    expect(details.querySelectorAll("li")).toHaveLength(2);
-    expect(details.textContent).toContain("Power tools");
+    expect(details.textContent).toContain("View category");
+    expect(details.querySelector("a")?.getAttribute("href")).toBe(
+      "/shop?category=tooling",
+    );
   });
 
   it("supports Arabic labels", () => {
@@ -28,9 +30,10 @@ describe("CategoryCard", () => {
         id="tooling"
         name="العدد والأدوات"
         icon={Wrench}
-        subcategories={["العدد اليدوية"]}
+        actionLabel="عرض المنتجات"
       />,
     );
-    expect(html).toContain("العدد اليدوية");
+    expect(html).toContain("العدد والأدوات");
+    expect(html).toContain("عرض المنتجات");
   });
 });

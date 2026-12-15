@@ -179,7 +179,7 @@ function Index() {
                 id={`category-${i}`}
                 name={c}
                 icon={catIcons[i]!}
-                subcategories={t.subcategories[i]!}
+                actionLabel={rtl ? "عرض المنتجات" : "View category"}
               />
             ))}
           </div>

@@ -11,29 +11,195 @@ import {
   Building2,
   Eye,
   EyeOff,
+  LogOut,
 } from "lucide-react";
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
 import { useCartProducts } from "@/features/store/CartPage";
+import { useAuth } from "@/features/auth/useAuth";
 
-type AccountMode = "signin" | "register" | "reset";
-export function AccountPage() {
-  const { ready } = useStore();
+export type AccountMode = "signin" | "register" | "reset" | "update-password";
+type AccountFeedback = "verify" | "reset" | "password-updated" | null;
+
+export function AccountPage({
+  initialMode = "signin",
+}: {
+  initialMode?: AccountMode;
+}) {
+  const { lang } = useStore();
+  const { client, user, loading, sessionError } = useAuth();
   const text = useText();
-  const [mode, setMode] = useState<AccountMode>("signin");
-  const [complete, setComplete] = useState<AccountMode | null>(null);
+  const [mode, setMode] = useState<AccountMode>(initialMode);
+  const [feedback, setFeedback] = useState<AccountFeedback>(null);
+  const [email, setEmail] = useState("");
   const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
   function switchMode(next: AccountMode) {
     setMode(next);
-    setComplete(null);
+    setFeedback(null);
+    setError("");
     setVisible(false);
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
+
+  function authErrorMessage(value: unknown) {
+    const message = value instanceof Error ? value.message : String(value);
+    const normalized = message.toLowerCase();
+    if (normalized.includes("invalid login credentials")) {
+      return text(
+        "Email or password is incorrect.",
+        "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+      );
+    }
+    if (normalized.includes("email not confirmed")) {
+      return text(
+        "Verify your email before signing in.",
+        "تحقق من بريدك الإلكتروني قبل تسجيل الدخول.",
+      );
+    }
+    if (normalized.includes("already registered")) {
+      return text(
+        "An account already exists for this email. Try signing in.",
+        "يوجد حساب بهذا البريد بالفعل. حاول تسجيل الدخول.",
+      );
+    }
+    if (
+      normalized.includes("rate limit") ||
+      normalized.includes("too many requests")
+    ) {
+      return text(
+        "Too many attempts. Please wait a moment and try again.",
+        "محاولات كثيرة. يرجى الانتظار قليلاً ثم المحاولة مجدداً.",
+      );
+    }
+    return (
+      message ||
+      text(
+        "Authentication failed. Please try again.",
+        "تعذر إتمام المصادقة. حاول مرة أخرى.",
+      )
+    );
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!event.currentTarget.reportValidity()) return;
-    event.currentTarget.reset();
-    setVisible(false);
-    setComplete(mode);
+    if (!client) return;
+
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const submittedEmail = String(formData.get("email") ?? "")
+      .trim()
+      .toLowerCase();
+    const password = String(formData.get("password") ?? "");
+    setError("");
+    setFeedback(null);
+    setEmail(submittedEmail);
+    setBusy(true);
+
+    try {
+      if (mode === "register") {
+        const fullName = String(formData.get("name") ?? "").trim();
+        const company = String(formData.get("company") ?? "").trim();
+        const { data, error: signUpError } = await client.auth.signUp({
+          email: submittedEmail,
+          password,
+          options: {
+            data: { full_name: fullName, company },
+            emailRedirectTo: new URL(
+              "/account",
+              window.location.origin,
+            ).toString(),
+          },
+        });
+        if (signUpError) throw signUpError;
+        if (!data.session) setFeedback("verify");
+      } else if (mode === "signin") {
+        const { error: signInError } = await client.auth.signInWithPassword({
+          email: submittedEmail,
+          password,
+        });
+        if (signInError) throw signInError;
+      } else if (mode === "reset") {
+        const { error: resetError } = await client.auth.resetPasswordForEmail(
+          submittedEmail,
+          {
+            redirectTo: new URL(
+              "/account?mode=update-password",
+              window.location.origin,
+            ).toString(),
+          },
+        );
+        if (resetError) throw resetError;
+        setFeedback("reset");
+      } else {
+        if (password !== String(formData.get("confirmPassword") ?? "")) {
+          throw new Error(
+            text("The passwords do not match.", "كلمتا المرور غير متطابقتين."),
+          );
+        }
+        const { error: updateError } = await client.auth.updateUser({
+          password,
+        });
+        if (updateError) throw updateError;
+        setFeedback("password-updated");
+        setMode("signin");
+      }
+      form.reset();
+      setVisible(false);
+    } catch (submitError) {
+      setError(authErrorMessage(submitError));
+    } finally {
+      setBusy(false);
+    }
   }
+
+  async function resendVerification() {
+    if (!client || !email) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: resendError } = await client.auth.resend({
+        type: "signup",
+        email,
+        options: {
+          emailRedirectTo: new URL(
+            "/account",
+            window.location.origin,
+          ).toString(),
+        },
+      });
+      if (resendError) throw resendError;
+      setFeedback("verify");
+    } catch (resendError) {
+      setError(authErrorMessage(resendError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    if (!client) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: signOutError } = await client.auth.signOut();
+      if (signOutError) throw signOutError;
+      switchMode("signin");
+    } catch (signOutError) {
+      setError(authErrorMessage(signOutError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const modeTitle = {
+    signin: text("Welcome back", "مرحباً بعودتك"),
+    register: text("Create a professional account", "إنشاء حساب مهني"),
+    reset: text("Reset your password", "إعادة تعيين كلمة المرور"),
+    "update-password": text("Choose a new password", "اختر كلمة مرور جديدة"),
+  }[mode];
+
   return (
     <StoreShell
       title={text("Professional account", "حساب مهني")}
@@ -51,8 +217,8 @@ export function AccountPage() {
           </h2>
           <p className="mt-5 leading-8 text-secondary-foreground/70">
             {text(
-              "Preview the account experience for your team. Live accounts, order history and company pricing will require a connected backend.",
-              "عاين تجربة حساب فريقك. تتطلب الحسابات الفعلية وسجل الطلبات وأسعار الشركات ربط النظام بخادم.",
+              "Create a verified business account to access your purchasing workspace. Your sign-in is protected by Supabase Auth.",
+              "أنشئ حساباً تجارياً موثقاً للوصول إلى مساحة مشترياتك. تتم حماية تسجيل الدخول عبر Supabase Auth.",
             )}
           </p>
           <ul className="mt-8 space-y-4 text-sm">
@@ -85,39 +251,46 @@ export function AccountPage() {
           </a>
         </section>
         <div className={panel}>
-          <p className="mb-6 border-s-4 border-primary bg-accent p-4 text-sm leading-7">
-            {text(
-              "Demo only. No account is created, no sign-in occurs and no reset email is sent. Use a sample email and a made-up password, never your real credentials.",
-              "للعرض فقط. لا يتم إنشاء حساب أو تسجيل دخول أو إرسال بريد لإعادة التعيين. استخدم بريداً تجريبياً وكلمة مرور وهمية، وليس بياناتك الحقيقية.",
-            )}
-          </p>
-          {complete ? (
-            <section role="status" className="space-y-5">
+          {!client && (
+            <p
+              role="alert"
+              className="mb-6 border-s-4 border-destructive bg-destructive/10 p-4 text-sm leading-7"
+            >
+              {text(
+                "Authentication is not configured for this deployment. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) to enable account access.",
+                "لم تتم تهيئة المصادقة لهذا النشر. أضف VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY (أو VITE_SUPABASE_PUBLISHABLE_KEY) لتفعيل الحسابات.",
+              )}
+            </p>
+          )}
+          {loading ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {text("Checking your session…", "جارٍ التحقق من جلستك…")}
+            </p>
+          ) : user && mode !== "update-password" ? (
+            <section className="space-y-5">
               <CheckCircle2 className="text-primary" size={40} />
-              <h2 className="font-display text-2xl font-bold">
-                {complete === "reset"
-                  ? text(
-                      "Reset preview complete",
-                      "اكتملت معاينة إعادة التعيين",
-                    )
-                  : complete === "register"
-                    ? text(
-                        "Registration preview complete",
-                        "اكتملت معاينة التسجيل",
-                      )
-                    : text(
-                        "Sign-in preview complete",
-                        "اكتملت معاينة تسجيل الدخول",
-                      )}
-              </h2>
-              <p className="text-sm leading-7 text-muted-foreground">
-                {text(
-                  "Nothing was submitted or stored. Authentication will be enabled when an account API is connected.",
-                  "لم يتم إرسال أو تخزين أي بيانات. سيُفعَّل تسجيل الدخول عند ربط واجهة الحسابات.",
-                )}
-              </p>
-              <button className={button} onClick={() => switchMode("signin")}>
-                {text("Back to sign in", "العودة لتسجيل الدخول")}
+              <div>
+                <h2 className="font-display text-2xl font-bold">
+                  {text("You're signed in", "تم تسجيل دخولك")}
+                </h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {user.email}
+                </p>
+              </div>
+              {feedback === "password-updated" && (
+                <p
+                  role="status"
+                  className="border-s-4 border-primary bg-accent p-4 text-sm"
+                >
+                  {text(
+                    "Your password has been updated.",
+                    "تم تحديث كلمة المرور.",
+                  )}
+                </p>
+              )}
+              <button className={button} disabled={busy} onClick={signOut}>
+                <LogOut className="me-2 h-4 w-4" />
+                {text("Sign out", "تسجيل الخروج")}
               </button>
             </section>
           ) : (
@@ -140,17 +313,64 @@ export function AccountPage() {
               <form
                 key={mode}
                 onSubmit={submit}
-                method="post"
                 className="space-y-5"
-                aria-label={text("Demo account form", "نموذج حساب تجريبي")}
+                aria-label={text("Account form", "نموذج الحساب")}
+                aria-busy={busy}
               >
-                <h2 className="font-display text-2xl font-bold">
-                  {mode === "reset"
-                    ? text("Reset your password", "إعادة تعيين كلمة المرور")
-                    : mode === "register"
-                      ? text("Create a professional account", "إنشاء حساب مهني")
-                      : text("Welcome back", "مرحباً بعودتك")}
-                </h2>
+                <h2 className="font-display text-2xl font-bold">{modeTitle}</h2>
+                {error && (
+                  <p
+                    role="alert"
+                    className="border-s-4 border-destructive bg-destructive/10 p-4 text-sm"
+                  >
+                    {error}
+                  </p>
+                )}
+                {sessionError && (
+                  <p
+                    role="alert"
+                    className="border-s-4 border-destructive bg-destructive/10 p-4 text-sm"
+                  >
+                    {text(
+                      "Your sign-in session could not be restored. Please sign in again.",
+                      "تعذر استعادة جلسة تسجيل الدخول. يرجى تسجيل الدخول مجدداً.",
+                    )}
+                  </p>
+                )}
+                {feedback && (
+                  <p
+                    role="status"
+                    className="border-s-4 border-primary bg-accent p-4 text-sm leading-7"
+                  >
+                    {feedback === "verify"
+                      ? text(
+                          `Check ${email} for your verification link. You must verify your email before signing in.`,
+                          `تحقق من ${email} لفتح رابط التوثيق. يجب توثيق البريد قبل تسجيل الدخول.`,
+                        )
+                      : feedback === "reset"
+                        ? text(
+                            "If an account exists for this address, a password reset link is on its way.",
+                            "إذا كان هناك حساب بهذا البريد، فسيصلك رابط إعادة تعيين كلمة المرور.",
+                          )
+                        : text(
+                            "Your password has been updated.",
+                            "تم تحديث كلمة المرور.",
+                          )}
+                  </p>
+                )}
+                {feedback === "verify" && (
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-primary underline"
+                    disabled={busy}
+                    onClick={resendVerification}
+                  >
+                    {text(
+                      "Resend verification email",
+                      "إعادة إرسال رسالة التوثيق",
+                    )}
+                  </button>
+                )}
                 {mode === "register" && (
                   <>
                     <label className="block space-y-2 text-sm">
@@ -161,7 +381,7 @@ export function AccountPage() {
                         minLength={2}
                         maxLength={150}
                         className={input}
-                        autoComplete="off"
+                        autoComplete="name"
                       />
                     </label>
                     <label className="block space-y-2 text-sm">
@@ -172,27 +392,33 @@ export function AccountPage() {
                         minLength={2}
                         maxLength={150}
                         className={input}
-                        autoComplete="off"
+                        autoComplete="organization"
                       />
                     </label>
                   </>
                 )}
-                <label className="block space-y-2 text-sm">
-                  <span>{text("Sample email", "بريد تجريبي")} *</span>
-                  <input
-                    type="email"
-                    required
-                    name="email"
-                    className={input}
-                    maxLength={150}
-                    autoComplete="off"
-                    placeholder="demo@example.com"
-                  />
-                </label>
+                {mode !== "update-password" && (
+                  <label className="block space-y-2 text-sm">
+                    <span>{text("Email address", "البريد الإلكتروني")} *</span>
+                    <input
+                      type="email"
+                      required
+                      name="email"
+                      className={input}
+                      maxLength={150}
+                      autoComplete="email"
+                      defaultValue={email}
+                      onChange={(event) => setEmail(event.currentTarget.value)}
+                    />
+                  </label>
+                )}
                 {mode !== "reset" && (
                   <div className="space-y-2">
                     <label htmlFor="account-password" className="text-sm">
-                      {text("Made-up password", "كلمة مرور وهمية")} *
+                      {mode === "update-password"
+                        ? text("New password", "كلمة المرور الجديدة")
+                        : text("Password", "كلمة المرور")}{" "}
+                      *
                     </label>
                     <div className="flex">
                       <input
@@ -200,11 +426,17 @@ export function AccountPage() {
                         type={visible ? "text" : "password"}
                         required
                         name="password"
-                        minLength={8}
+                        minLength={mode === "signin" ? 1 : 12}
                         maxLength={128}
-                        autoComplete="new-password"
+                        autoComplete={
+                          mode === "signin"
+                            ? "current-password"
+                            : "new-password"
+                        }
                         className={input}
-                        aria-describedby="password-help"
+                        aria-describedby={
+                          mode === "signin" ? undefined : "password-help"
+                        }
                       />
                       <button
                         type="button"
@@ -220,49 +452,99 @@ export function AccountPage() {
                         {visible ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>
                     </div>
-                    <p
-                      id="password-help"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {text(
-                        "At least 8 characters. Do not enter a real password.",
-                        "8 أحرف على الأقل. لا تدخل كلمة مرور حقيقية.",
-                      )}
-                    </p>
+                    {mode !== "signin" && (
+                      <>
+                        <p
+                          id="password-help"
+                          className="text-xs text-muted-foreground"
+                        >
+                          {text(
+                            "Use at least 12 characters. A unique passphrase is recommended.",
+                            "استخدم 12 حرفاً على الأقل. يُنصح بعبارة مرور فريدة.",
+                          )}
+                        </p>
+                        {mode === "update-password" && (
+                          <label className="block space-y-2 text-sm">
+                            <span>
+                              {text(
+                                "Confirm new password",
+                                "تأكيد كلمة المرور الجديدة",
+                              )}{" "}
+                              *
+                            </span>
+                            <input
+                              required
+                              type="password"
+                              name="confirmPassword"
+                              minLength={12}
+                              maxLength={128}
+                              autoComplete="new-password"
+                              className={input}
+                            />
+                          </label>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
                 {mode === "register" && (
                   <label className="flex items-start gap-2 text-sm">
-                    <input type="checkbox" required className="mt-1" />
+                    <input
+                      type="checkbox"
+                      required
+                      name="terms"
+                      className="mt-1"
+                    />
                     <span>
-                      {text(
-                        "I understand this is a demo account preview.",
-                        "أفهم أن هذه معاينة حساب تجريبية.",
-                      )}{" "}
+                      {text("I agree to the", "أوافق على")}{" "}
+                      <a href="/terms" className="underline">
+                        {text("Terms of use", "شروط الاستخدام")}
+                      </a>{" "}
+                      {text("and", "و")}{" "}
                       <a href="/privacy" className="underline">
-                        {text("Privacy information", "معلومات الخصوصية")}
+                        {text("Privacy policy", "سياسة الخصوصية")}
                       </a>
                     </span>
                   </label>
                 )}
-                <button disabled={!ready} className={`${button} w-full`}>
-                  {mode === "reset"
-                    ? text("Preview password reset", "معاينة إعادة التعيين")
-                    : mode === "register"
-                      ? text("Preview registration", "معاينة التسجيل")
-                      : text("Preview sign in", "معاينة الدخول")}
-                </button>
                 <button
-                  className="text-sm underline"
-                  type="button"
-                  onClick={() =>
-                    switchMode(mode === "reset" ? "signin" : "reset")
-                  }
+                  disabled={!client || loading || busy}
+                  className={`${button} w-full`}
                 >
-                  {mode === "reset"
-                    ? text("Back to sign in", "العودة لتسجيل الدخول")
-                    : text("Forgot password?", "نسيت كلمة المرور؟")}
+                  {busy
+                    ? text("Please wait…", "يرجى الانتظار…")
+                    : mode === "reset"
+                      ? text("Send reset link", "إرسال رابط إعادة التعيين")
+                      : mode === "register"
+                        ? text("Create account", "إنشاء حساب")
+                        : mode === "update-password"
+                          ? text("Update password", "تحديث كلمة المرور")
+                          : text("Sign in", "تسجيل الدخول")}
                 </button>
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  {mode !== "update-password" && (
+                    <button
+                      className="text-sm underline"
+                      type="button"
+                      onClick={() =>
+                        switchMode(mode === "reset" ? "signin" : "reset")
+                      }
+                    >
+                      {mode === "reset"
+                        ? text("Back to sign in", "العودة لتسجيل الدخول")
+                        : text("Forgot password?", "نسيت كلمة المرور؟")}
+                    </button>
+                  )}
+                  {mode === "update-password" && (
+                    <button
+                      className="text-sm underline"
+                      type="button"
+                      onClick={() => switchMode("signin")}
+                    >
+                      {text("Back to sign in", "العودة لتسجيل الدخول")}
+                    </button>
+                  )}
+                </div>
               </form>
             </>
           )}
@@ -612,8 +894,8 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
         [
           text("Forms & credentials", "النماذج وبيانات الدخول"),
           text(
-            "Contact, quote and checkout details stay in page memory for previews and are not submitted to an application API or stored in localStorage. Account forms do not authenticate anyone; entered fields are cleared on demo submission. Do not enter real passwords or sensitive information.",
-            "تبقى بيانات التواصل وعرض السعر وإتمام الطلب في ذاكرة الصفحة للمعاينة ولا تُرسل إلى واجهة التطبيق أو تُحفظ في التخزين المحلي. نماذج الحساب لا تسجّل دخول أحد وتُمسح حقولها عند الإرسال التجريبي. لا تدخل كلمات مرور حقيقية أو معلومات حساسة.",
+            "Contact, quote and checkout details stay in page memory for previews and are not submitted to an application API or stored in localStorage. Account email and password are processed by Supabase Auth; name and company are stored as account metadata. Auth sessions are persisted in this browser by Supabase, and verification and recovery emails are sent through the configured SMTP provider.",
+            "تبقى بيانات التواصل وعرض السعر وإتمام الطلب في ذاكرة الصفحة للمعاينة ولا تُرسل إلى واجهة التطبيق أو تُحفظ في التخزين المحلي. تتم معالجة البريد وكلمة المرور عبر Supabase Auth، ويُحفظ الاسم والشركة ضمن بيانات الحساب. يحفظ Supabase جلسة الدخول في هذا المتصفح، وتُرسل رسائل التوثيق واستعادة الحساب عبر مزود SMTP المُهيأ.",
           ),
         ],
         [

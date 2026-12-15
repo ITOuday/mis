@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -42,21 +43,30 @@ type Store = {
   notice: string;
 };
 const Context = createContext<Store | null>(null);
+
+function getInitialLang(): Lang {
+  if (typeof window === "undefined") return "en";
+  try {
+    return localStorage.getItem("mis-lang") === "ar" ? "ar" : "en";
+  } catch {
+    return "en";
+  }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>("en");
+  const [lang, setLang] = useState<Lang>(getInitialLang);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     try {
       setCart(parseCart(localStorage.getItem("mis-cart")));
-      if (localStorage.getItem("mis-lang") === "ar") setLang("ar");
     } catch {
       /* Storage is optional. */
     }
     setReady(true);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     if (ready) {

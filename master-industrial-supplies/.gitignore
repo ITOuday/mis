@@ -3,5 +3,11 @@ dist/
 .output/
 .tanstack/
 .vite/
-
 .wrangler/
+coverage/
+playwright-report/
+test-results/
+supabase/.temp/
+.env*
+!.env.example
+*.log

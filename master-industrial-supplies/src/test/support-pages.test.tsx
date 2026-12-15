@@ -4,11 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, afterEach } from "vitest";
 import { StoreProvider } from "@/features/store/state";
 import { SiteHeader } from "@/features/store/ui";
-import {
-  AccountPage,
-  QuotePage,
-  InformationPage,
-} from "@/features/company/SupportPages";
+import { QuotePage, InformationPage } from "@/features/company/SupportPages";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,62 +51,6 @@ function fill(form: HTMLFormElement, name: string, value: string) {
   const field = form.elements.namedItem(name) as HTMLInputElement;
   field.value = value;
 }
-describe("Account previews", () => {
-  it("validates sign-in and clears demo credentials without saving them", async () => {
-    await render(<AccountPage />);
-    const form = container.querySelector<HTMLFormElement>(
-      'form[aria-label="Demo account form"]',
-    )!;
-    expect(form.checkValidity()).toBe(false);
-    fill(form, "email", "demo@example.com");
-    fill(form, "password", "made-up-password");
-    expect(form.checkValidity()).toBe(true);
-    await submit(form);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Sign-in preview complete",
-    );
-    expect(container.querySelector('input[name="password"]')).toBeNull();
-    expect(JSON.stringify(localStorage)).not.toContain("made-up-password");
-    await click("Back to sign in");
-    expect(
-      container.querySelector<HTMLInputElement>('input[name="email"]')?.value,
-    ).toBe("");
-  });
-  it("provides a validated registration preview", async () => {
-    await render(<AccountPage />);
-    await click("Create account");
-    const form = container.querySelector<HTMLFormElement>(
-      'form[aria-label="Demo account form"]',
-    )!;
-    fill(form, "name", "Demo User");
-    fill(form, "company", "Demo Company");
-    fill(form, "email", "demo@example.com");
-    fill(form, "password", "made-up-password");
-    expect(form.checkValidity()).toBe(false);
-    await act(async () =>
-      form.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-    );
-    expect(form.checkValidity()).toBe(true);
-    await submit(form);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Registration preview complete",
-    );
-  });
-  it("previews password reset without implying an email was sent", async () => {
-    await render(<AccountPage />);
-    await click("Forgot password?");
-    const form = container.querySelector<HTMLFormElement>(
-      'form[aria-label="Demo account form"]',
-    )!;
-    expect(form.querySelector('input[name="password"]')).toBeNull();
-    fill(form, "email", "demo@example.com");
-    await submit(form);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Reset preview complete",
-    );
-    expect(container.textContent).toContain("Nothing was submitted or stored");
-  });
-});
 describe("Quote requests", () => {
   it("copies cart references into a draft and preserves the draft when editing", async () => {
     localStorage.setItem(

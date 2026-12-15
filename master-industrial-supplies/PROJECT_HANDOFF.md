@@ -705,6 +705,22 @@ only).
   `ORDER_EMAIL_REPLY_TO`). While the sender is Resend's sandbox, emails reach only the Resend
   account owner and Resend test addresses.
 
+## BESSEY catalogue import (2026-12-15, branch `claude/bessey-import`)
+
+- 241 BESSEY products with 870 references imported to hosted at the owner's request (one guarded
+  transaction after a rolled-back dry run). Placeholders: price `0.100` LYD, stock `0`, draft EN/AR
+  names. Details, mapping and scripts: `data/imports/bessey/README.md`.
+- Storefront: a price ≤ 0.100 LYD means "Price on request" (`isPriceOnRequest`): cards and product
+  pages show a quote link instead of the price, and such products cannot be added to the cart.
+  Product pages list all public references; search matches any reference. The catalog query limit
+  is 2000 products. Note: the database does not enforce this rule; `place_order` would accept a
+  0.100 price if stock were added, so set real prices before adding stock.
+- Admin: Catalog → "Upload photos by reference" (`BulkImages.tsx`, `matchImageFile`): matches files
+  to products by URL ending or SKU (`-2`/`_2` suffix = extra photo), previews, skips products that
+  already have photos, uploads one by one through the normal image upload.
+- Images are not uploaded yet: Storage writes need a staff session. Upload the 254 files from the
+  Drive folder with the bulk tool.
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

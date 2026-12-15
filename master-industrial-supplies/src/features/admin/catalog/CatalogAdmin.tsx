@@ -46,6 +46,7 @@ import {
 } from "./shared";
 import { Feedback, Field, FieldError } from "./fields";
 import { BrandsAdmin } from "./BrandsAdmin";
+import { BulkImages } from "./BulkImages";
 
 // Staff catalog management. Everything shown here is also enforced by the database: RLS and
 // column grants for edits, a checked status lifecycle, adjust_stock() for inventory, and Storage
@@ -162,6 +163,7 @@ function ProductList({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<ProductStatus | "">("");
   const [categoryId, setCategoryId] = useState("");
+  const [bulk, setBulk] = useState(false);
   const categories = useCategories(api);
   const products = useQuery({
     queryKey: [...catalogKey, "products", status, categoryId],
@@ -236,7 +238,15 @@ function ProductList({
           <Plus size={16} />
           {text("New product", "منتج جديد")}
         </button>
+        <button
+          className={secondary}
+          aria-expanded={bulk}
+          onClick={() => setBulk((v) => !v)}
+        >
+          {text("Upload photos by reference", "رفع الصور حسب المرجع")}
+        </button>
       </div>
+      {bulk && <BulkImages api={api} />}
 
       {products.isPending ? (
         <p role="status">{text("Loading products…", "جارٍ تحميل المنتجات…")}</p>

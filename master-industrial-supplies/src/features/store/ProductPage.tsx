@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Minus, Plus, Truck, ShieldCheck, ShoppingCart } from "lucide-react";
-import { catalogService, isAvailable } from "./catalog";
+import { catalogService, isAvailable, isPriceOnRequest } from "./catalog";
 import { useStore } from "./state";
 import { T } from "./translations";
 import {
@@ -68,6 +68,7 @@ export function ProductPage({ id }: { id: string }) {
   const Icon = icons[p.category]!;
   const demo = p.source === "demo";
   const available = isAvailable(p);
+  const onRequest = isPriceOnRequest(p);
   const max = Math.max(p.minQuantity, Math.min(999, p.maxQuantity));
   const quantity = Math.min(
     max,
@@ -114,21 +115,32 @@ export function ProductPage({ id }: { id: string }) {
             {p.name[lang]}
           </h2>
           <p className="mt-4 text-4xl">
-            <Money value={p.price} />
+            {onRequest ? (
+              <span className="font-display font-bold">
+                {text("Price on request", "السعر عند الطلب")}
+              </span>
+            ) : (
+              <Money value={p.price} />
+            )}
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {demo
+            {onRequest
               ? text(
-                  "Sample unit price. Final taxes and delivery require a live quote.",
-                  "سعر توضيحي للوحدة. الضرائب والتوصيل النهائيان يتطلبان عرض سعر فعلياً.",
+                  "Send us a quote request with the references and quantities you need.",
+                  "أرسل لنا طلب عرض سعر بالمراجع والكميات التي تحتاجها.",
                 )
-              : text(
-                  "Unit price in LYD. Delivery and taxes are confirmed with your order.",
-                  "سعر الوحدة بالدينار الليبي. يتم تأكيد التوصيل والضرائب مع طلبك.",
-                )}
+              : demo
+                ? text(
+                    "Sample unit price. Final taxes and delivery require a live quote.",
+                    "سعر توضيحي للوحدة. الضرائب والتوصيل النهائيان يتطلبان عرض سعر فعلياً.",
+                  )
+                : text(
+                    "Unit price in LYD. Delivery and taxes are confirmed with your order.",
+                    "سعر الوحدة بالدينار الليبي. يتم تأكيد التوصيل والضرائب مع طلبك.",
+                  )}
           </p>
           <p
-            className={`my-6 text-sm font-semibold ${available ? "text-foreground" : "text-destructive"}`}
+            className={`my-6 text-sm font-semibold ${available || onRequest ? "text-foreground" : "text-destructive"}`}
           >
             {availabilityLabel(p, text)}
             {available && p.stockCount !== null
@@ -176,10 +188,48 @@ export function ProductPage({ id }: { id: string }) {
               <ShoppingCart size={18} />
               {text("Add to cart", "أضف للسلة")}
             </button>
-            <a className="self-center px-2 text-sm underline" href="/cart">
-              {text("View cart", "عرض السلة")}
-            </a>
+            {onRequest ? (
+              <a className={button} href="/quote">
+                {text("Request a quote", "اطلب عرض سعر")}
+              </a>
+            ) : (
+              <a className="self-center px-2 text-sm underline" href="/cart">
+                {text("View cart", "عرض السلة")}
+              </a>
+            )}
           </div>
+          {p.references.length > 1 && (
+            <div className="mt-8 border-t pt-5">
+              <h3 className="mb-3 text-sm font-semibold">
+                {text(
+                  `Available references (${p.references.length})`,
+                  `المراجع المتوفرة (${p.references.length})`,
+                )}
+              </h3>
+              <ul
+                className="flex max-h-48 flex-wrap gap-2 overflow-y-auto"
+                aria-label={text("Product references", "مراجع المنتج")}
+              >
+                {p.references.map((ref) => (
+                  <li
+                    key={ref.sku}
+                    dir="ltr"
+                    className="border px-2 py-1 font-mono text-xs"
+                  >
+                    {ref.sku}
+                  </li>
+                ))}
+              </ul>
+              {onRequest && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {text(
+                    "Mention the exact references in your quote request.",
+                    "اذكر المراجع الدقيقة في طلب عرض السعر.",
+                  )}
+                </p>
+              )}
+            </div>
+          )}
           <div className="mt-8 space-y-3 border-t pt-5 text-sm text-muted-foreground">
             <p className="flex items-center gap-2">
               <Truck size={18} />

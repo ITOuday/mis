@@ -561,6 +561,23 @@ Hosted rollout (2026-12-15):
 - The actions have not yet been clicked through on hosted: no open (placed or shipped) order
   exists there.
 
+## Vercel preview hosting (2026-12-15)
+
+- Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory
+  `master-industrial-supplies`, linked to GitHub `ITOuday/mis`.
+- **Preview only.** The project's "Ignored Build Step" is
+  `if [ "$VERCEL_ENV" = "production" ]; then exit 0; else exit 1; fi`, so pushes to `main`
+  do not build a production deployment; every other branch gets a preview. Remove it only
+  when launching.
+- Env vars (Preview only): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public key).
+- Previews use Vercel Authentication (visitors must be signed in to Vercel on the team).
+- Supabase Auth redirect allow list includes `/account` and `/account?mode=update-password`
+  for the preview hosts in use. Per-deployment URLs change on every deploy; the stable
+  per-branch alias is `master-industrial-supplies-git-<branch>-itouday.vercel.app`.
+- The previews talk to the PRODUCTION Supabase project. The archived test product
+  (`test-only-do-not-purchase`, 1 LYD) was re-published with stock 1 for preview testing:
+  archive it (or set stock to 0) before launch.
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery
@@ -571,10 +588,8 @@ Hosted rollout (2026-12-15):
 - Survey results report for admins (answers are stored in
   `public.order_surveys`; admins can read them via the API or SQL editor).
 - Supabase Realtime. Storefront display of product images (signed URLs).
-- Production hosting environment variables/deployment verification. The local
-  `.env.local` does not configure a deployed frontend; verify the hosting
-  provider's public Supabase URL and publishable-key variables separately
-  before launch.
+- Production hosting: Vercel previews work (see "Vercel preview hosting"); production
+  deployment, custom domain, Production env vars and `PUBLIC_SITE_URL` are not set up.
 
 ## Validation history
 

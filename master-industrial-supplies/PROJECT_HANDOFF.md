@@ -607,6 +607,23 @@ Files:
   Shared helpers moved to `src/features/admin/catalog/shared.ts` and `fields.tsx`.
 - Vitest: `src/test/brands.test.tsx` (10) and brand cases in `src/test/admin-catalog.test.tsx`.
 
+Hosted rollout (2026-12-15, approved by the owner):
+- Pre-checks (read-only): history was the expected 9 versions ending at `20261216120000`;
+  0 brands; only the `product-images` bucket.
+- Dry run of both files in one transaction ending in a RAISE: 11 brands, 3 with a parent, bucket
+  as designed, 9 brand policies; nothing persisted.
+- Applied both files in one committed transaction behind a history guard, and recorded
+  `20261216150000 brands_storefront` and `20261216150100 brands_seed` in
+  `supabase_migrations.schema_migrations`.
+- Verified: 11 brands (LOCTITE, BONDERITE, TEROSON under Henkel); public `brand-logos` bucket,
+  1 MB, PNG/WebP/SVG; 9 brand policies; no new SECURITY DEFINER function; anon can still execute
+  only the two survey functions; no DELETE grant on brands; other row counts unchanged.
+- pgTAP on hosted in batches that always abort (TAP collected in a temp table, returned by a
+  final RAISE): `brands` 53/53, `admin_catalog` 93/93, `catalog_foundation` 50/53. The 3 failures
+  (tests 30, 31, 35) are pre-existing and unrelated to brands: they count all public products and
+  variants, and the TEST product was re-published for preview testing (see "Vercel preview
+  hosting"). A read-only snapshot before and after the runs matched exactly.
+
 Logos: none are uploaded yet. The cloud environment cannot reach brand websites, so the owner
 will provide the official files (SVG or transparent PNG from each brand's site or media kit)
 for all 11 brands, to upload unaltered from `/admin` → Catalog → Brands.

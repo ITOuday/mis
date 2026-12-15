@@ -1,6 +1,6 @@
 import { supabase } from "@/features/auth/client";
 import { createSupabaseCatalog } from "./supabaseCatalog";
-import { T } from "./translations";
+import { searchProducts } from "./search";
 
 export type Lang = "en" | "ar";
 export type Localized = Record<Lang, string>;
@@ -23,8 +23,15 @@ export type Product = {
   /** Cart quantity bounds. The server re-checks stock and minimums at checkout. */
   minQuantity: number;
   maxQuantity: number;
+  /** Brand display name ("" when the product has no public brand). */
   brand: string;
+  /** Brand slug, for the brand filter and brand links. */
+  brandSlug: string | null;
+  /** Slug of the brand's parent brand (e.g. "henkel" for LOCTITE), if any. */
+  brandParentSlug: string | null;
   specs: Array<{ label: Localized; value: Localized }>;
+  /** Product photos, primary first. Empty when none were uploaded. */
+  images: Array<{ url: string; alt: Localized }>;
 };
 export const isAvailable = (p: Pick<Product, "availability">) =>
   p.availability !== "out_of_stock";
@@ -37,6 +44,8 @@ export type CatalogQuery = {
   subcategory?: number;
   sort?: string;
   inStock?: boolean;
+  /** Brand slug. A parent brand also matches the products of its sub-brands. */
+  brand?: string;
 };
 export const products: Product[] = [
   [
@@ -243,6 +252,9 @@ export const products: Product[] = [
     minQuantity: 1,
     maxQuantity: stock,
     brand,
+    brandSlug: brandSlugOf(brand),
+    brandParentSlug: null,
+    images: [],
     sku: `MIS-${String(index + 1).padStart(4, "0")}`,
     specs: [
       {
@@ -260,27 +272,30 @@ export const products: Product[] = [
   };
 });
 
+/** URL slug for a brand name, matching the database slug rule ([a-z0-9] words joined by "-"). */
+export function brandSlugOf(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 export function filterProducts(
   items: Product[],
   query: CatalogQuery,
 ): Product[] {
-  const q = query.q?.trim().toLocaleLowerCase() ?? "";
-  const result = items.filter(
+  const filtered = items.filter(
     (p) =>
       (query.category === undefined || p.category === query.category) &&
       (query.subcategory === undefined ||
         p.subcategory === query.subcategory) &&
       (!query.inStock || isAvailable(p)) &&
-      (!q ||
-        [
-          p.name.en,
-          p.name.ar,
-          p.sku,
-          p.brand,
-          T.en.catList[p.category],
-          T.ar.catList[p.category],
-        ].some((v) => v?.toLocaleLowerCase().includes(q))),
+      (query.brand === undefined ||
+        p.brandSlug === query.brand ||
+        p.brandParentSlug === query.brand),
   );
+  // Matching ignores case, accents and Arabic letter variants; results come most relevant first.
+  const result = query.q ? searchProducts(filtered, query.q) : filtered;
   if (query.sort === "price-asc") result.sort((a, b) => a.price - b.price);
   if (query.sort === "price-desc") result.sort((a, b) => b.price - a.price);
   return result;

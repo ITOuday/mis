@@ -237,7 +237,7 @@ export function createResendSender(options: {
   };
 }
 
-const esc = (value: unknown) =>
+export const esc = (value: unknown) =>
   String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

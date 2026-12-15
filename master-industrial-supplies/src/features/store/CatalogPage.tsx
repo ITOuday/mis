@@ -4,6 +4,10 @@ import { catalogService, type CatalogQuery } from "./catalog";
 import { useStore } from "./state";
 import { T } from "./translations";
 import { StoreShell, ProductCard, Empty, input, useText } from "./ui";
+import { BrandBanner } from "./BrandsPage";
+import { groupBrands, useBrands } from "./brands";
+
+const BRAND_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export function parseCatalogSearch(
   search: Record<string, unknown>,
@@ -41,6 +45,11 @@ export function parseCatalogSearch(
     ...(search["inStock"] === true || search["inStock"] === "true"
       ? { inStock: true }
       : {}),
+    ...(typeof search["brand"] === "string" &&
+    search["brand"].length <= 80 &&
+    BRAND_SLUG.test(search["brand"])
+      ? { brand: search["brand"] }
+      : {}),
   };
 }
 export function CatalogPage({
@@ -57,10 +66,23 @@ export function CatalogPage({
     queryKey: ["catalog", query],
     queryFn: () => catalogService.list(query),
   });
+  const brands = useBrands();
+  const brandList = brands.data ?? [];
+  const brand = query.brand
+    ? (brandList.find((b) => b.slug === query.brand) ?? null)
+    : null;
+  const parent = brand?.parentId
+    ? (brandList.find((b) => b.id === brand.parentId) ?? null)
+    : null;
+  const subBrands = brand
+    ? (groupBrands(brandList).find((g) => g.id === brand.id)?.children ?? [])
+    : [];
   const title = search
     ? text("Search results", "نتائج البحث")
     : query.category === undefined
-      ? text("All products", "كل المنتجات")
+      ? brand
+        ? brand.name[lang]
+        : text("All products", "كل المنتجات")
       : T[lang].catList[query.category]!;
   const subcategory =
     query.category !== undefined && query.subcategory !== undefined
@@ -123,6 +145,34 @@ export function CatalogPage({
                 </select>
               </label>
             )}
+            {(brandList.length > 0 || query.brand) && (
+              <label className="block space-y-2 text-sm">
+                <span>{text("Brand", "العلامة التجارية")}</span>
+                <select
+                  key={brands.isPending ? "loading" : "ready"}
+                  className={input}
+                  name="brand"
+                  defaultValue={query.brand ?? ""}
+                  onChange={(e) => e.currentTarget.form?.requestSubmit()}
+                >
+                  <option value="">{text("All brands", "كل العلامات")}</option>
+                  {groupBrands(brandList).flatMap((group) => [
+                    <option key={group.id} value={group.slug}>
+                      {group.name[lang]}
+                    </option>,
+                    ...group.children.map((child) => (
+                      <option key={child.id} value={child.slug}>
+                        {"\u00a0\u00a0– "}
+                        {child.name[lang]}
+                      </option>
+                    )),
+                  ])}
+                  {query.brand && !brand && (
+                    <option value={query.brand}>{query.brand}</option>
+                  )}
+                </select>
+              </label>
+            )}
             <label className="block space-y-2 text-sm">
               <span>{text("Sort by", "ترتيب حسب")}</span>
               <select
@@ -160,6 +210,9 @@ export function CatalogPage({
           </form>
         </aside>
         <div>
+          {brand && (
+            <BrandBanner brand={brand} parent={parent} subBrands={subBrands} />
+          )}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
               {data?.length ?? "…"} {text("products", "منتج")}
@@ -183,10 +236,17 @@ export function CatalogPage({
           ) : !data?.length ? (
             <Empty
               title={text("No products found", "لم يتم العثور على منتجات")}
-              description={text(
-                "Try another search or remove a filter.",
-                "جرّب بحثاً آخر أو احذف أحد الفلاتر.",
-              )}
+              description={
+                query.q
+                  ? text(
+                      "Check the spelling, use fewer words, or search by brand or product reference (for example a SKU). Removing a filter can also help.",
+                      "تحقق من الإملاء، أو استخدم كلمات أقل، أو ابحث باسم العلامة أو مرجع المنتج (مثل رمز الصنف). كما يمكن أن يساعد حذف أحد الفلاتر.",
+                    )
+                  : text(
+                      "Try another search or remove a filter.",
+                      "جرّب بحثاً آخر أو احذف أحد الفلاتر.",
+                    )
+              }
             />
           ) : (
             <>

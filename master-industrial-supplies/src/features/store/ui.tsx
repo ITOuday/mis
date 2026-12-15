@@ -1,13 +1,5 @@
 import { CompanyNavigation } from "@/features/company/navigation";
 import {
-  Gauge,
-  Droplets,
-  Zap,
-  HardHat,
-  Cog,
-  Warehouse,
-  TrendingUp,
-  Wrench,
   Search,
   ShoppingCart,
   Globe,
@@ -19,26 +11,12 @@ import {
   ChevronDown,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import logo from "@/assets/mis_logo.jpg.asset.json";
 import { useStore } from "./state";
 import { T } from "./translations";
 import { catalogSource, isAvailable, type Product } from "./catalog";
-
-export const icons = [
-  Gauge,
-  Droplets,
-  Zap,
-  HardHat,
-  Cog,
-  Warehouse,
-  TrendingUp,
-  Wrench,
-];
-export const button =
-  "inline-flex items-center justify-center gap-2 bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40";
-export const input =
-  "w-full border bg-background px-3 py-3 text-sm focus:outline-2 focus:outline-primary";
-export const panel = "border bg-card p-5 md:p-7";
+import { button, input, panel, icons } from "./styles";
+import { SearchBox } from "./SearchBox";
+export { button, input, panel, icons };
 export function useText() {
   const { lang } = useStore();
   return (en: string, ar: string) => (lang === "ar" ? ar : en);
@@ -54,26 +32,9 @@ export function Money({ value }: { value: number }) {
     </span>
   );
 }
+/** The header search box (with suggestions). */
 export function SearchForm({ initial = "" }: { initial?: string }) {
-  const text = useText();
-  return (
-    <form action="/search" className="flex w-full">
-      <input
-        key={initial}
-        name="q"
-        defaultValue={initial}
-        aria-label={text("Search products", "البحث عن المنتجات")}
-        placeholder={text(
-          "Search products, brands or references…",
-          "ابحث عن المنتجات والعلامات والمراجع…",
-        )}
-        className={input}
-      />
-      <button className={button} aria-label={text("Search", "بحث")}>
-        <Search size={20} />
-      </button>
-    </form>
-  );
+  return <SearchBox initial={initial} />;
 }
 export function SiteHeader() {
   const { lang, setLang, cart } = useStore();
@@ -108,7 +69,7 @@ export function SiteHeader() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-4">
           <a href="/" aria-label={text("Home", "الرئيسية")}>
             <img
-              src={logo.url}
+              src="/mis-logo.jpg"
               alt="Master Industrial Supplies"
               width={180}
               height={60}
@@ -200,6 +161,7 @@ export function SiteFooter() {
       title: text("Explore", "استكشف"),
       links: [
         ["/shop", "Shop all products", "كل المنتجات"],
+        ["/brands", "Our brands", "علاماتنا التجارية"],
         ["/account", "Professional account", "حساب مهني"],
         ["/quote", "Request a quote", "اطلب عرض سعر"],
         ["/cart", "Your cart", "سلتك"],
@@ -365,13 +327,25 @@ export function ProductCard({ product: p }: { product: Product }) {
     <article className="card-lift flex min-w-0 flex-col border bg-card">
       <a
         href={`/product/${p.id}`}
-        className="relative flex aspect-[4/3] items-center justify-center bg-muted"
+        className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-muted"
         aria-label={p.name[lang]}
       >
-        <Icon className="h-20 w-20 text-secondary/60" strokeWidth={1} />
-        <span className="absolute start-3 top-3 border bg-card px-2 py-1 text-[10px] font-bold uppercase">
-          {p.brand}
-        </span>
+        {p.images[0] ? (
+          <img
+            src={p.images[0].url}
+            alt={p.images[0].alt[lang]}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-contain"
+          />
+        ) : (
+          <Icon className="h-20 w-20 text-secondary/60" strokeWidth={1} />
+        )}
+        {p.brand && (
+          <span className="absolute start-3 top-3 border bg-card px-2 py-1 text-[10px] font-bold uppercase">
+            {p.brand}
+          </span>
+        )}
       </a>
       <div className="flex flex-1 flex-col p-4">
         <a

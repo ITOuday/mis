@@ -9,6 +9,7 @@ import {
   type EmailSender,
   type OrderEmailKind,
 } from "./order-email.ts";
+import { sendQuoteEmail, type QuoteClaimResult } from "./quote-email.ts";
 
 type RpcResult = {
   data: unknown;
@@ -470,4 +471,82 @@ export function handleFailedDelivery(request: Request, env: HandlerEnv) {
     status: "delivery_failed",
     fields: ["delivery_attempts", "last_delivery_attempt_at"],
   });
+}
+
+const quoteErrors: Record<string, number> = {
+  not_authenticated: 401,
+  not_authorized: 403,
+  quote_not_found: 404,
+  quote_closed: 409,
+};
+
+/**
+ * POST {quote_id}: marks a quote request "in review" as the caller (public.review_quote_request
+ * checks the admin role in the database) and sends the "being handled" email once. A repeat call
+ * changes nothing and only retries an email that has not been sent.
+ */
+export async function handleQuoteReview(
+  request: Request,
+  env: HandlerEnv,
+): Promise<Response> {
+  const auth = preflight(request);
+  if (auth instanceof Response) return auth;
+  const body = await readBody(request);
+  const quoteId = body?.["quote_id"];
+  if (typeof quoteId !== "string" || !uuidPattern.test(quoteId)) {
+    return json(400, { status: "invalid_request" });
+  }
+  try {
+    const { data, error } = await env
+      .client(auth)
+      .rpc("review_quote_request", { p_quote_id: quoteId });
+    if (error) {
+      const code = error.message in quoteErrors ? error.message : "error";
+      return json(quoteErrors[code] ?? 400, { status: code });
+    }
+    const review = (data ?? {}) as Record<string, unknown>;
+    const deps = emailDeps(env);
+    const service = env.client(null);
+    const email = await sendQuoteEmail(quoteId, {
+      claim: async (id) => {
+        const { data: claim, error: claimError } = await service.rpc(
+          "claim_quote_email",
+          { p_quote_id: id },
+        );
+        if (claimError) throw new Error(`claim failed: ${claimError.message}`);
+        return claim as QuoteClaimResult;
+      },
+      complete: async (id, outcome) => {
+        const { error: completeError } = await service.rpc(
+          "complete_quote_email",
+          {
+            p_quote_id: id,
+            p_sent: outcome.ok,
+            p_provider_message_id: outcome.ok ? outcome.id : null,
+            p_error: outcome.ok ? null : outcome.error,
+          },
+        );
+        if (completeError)
+          throw new Error(`complete failed: ${completeError.message}`);
+      },
+      sender: deps.sender,
+      from: deps.from,
+      replyTo: deps.replyTo,
+    });
+    return json(
+      email.status === "sent" || email.status === "already_sent" ? 200 : 207,
+      {
+        status:
+          typeof review["status"] === "string" ? review["status"] : "in_review",
+        changed: review["changed"] === true,
+        email: email.status,
+      },
+    );
+  } catch (error) {
+    console.error(
+      "review quote failed:",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return json(500, { status: "error" });
+  }
 }

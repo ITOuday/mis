@@ -44,6 +44,7 @@ import { SiteHeader, SiteFooter, ProductCard } from "@/features/store/ui";
 import { catalogService, catalogSource } from "@/features/store/catalog";
 import { useQuery } from "@tanstack/react-query";
 import { T } from "@/features/store/translations";
+import { BrandStrip } from "@/features/store/BrandsPage";
 
 const catIcons = [
   Gauge,
@@ -220,6 +221,8 @@ function Index() {
             )}
           </div>
         </section>
+
+        <BrandStrip />
 
         <section className="grid grid-cols-2 border-y md:grid-cols-4">
           {t.stats.map(([n, l], i) => (

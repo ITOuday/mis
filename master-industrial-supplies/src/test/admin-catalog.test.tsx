@@ -9,13 +9,19 @@ import { AdminPage, type AdminApi } from "@/features/admin/AdminPage";
 import {
   CatalogError,
   toCatalogError,
+  type BrandRecord,
   type CatalogAdminApi,
   type ProductListRow,
   type ProductRecord,
 } from "@/features/admin/catalog/service";
 import {
   checkImageFile,
+  checkLogoFile,
+  checkSvgLogo,
   imageObjectPath,
+  logoObjectPath,
+  sniffLogoType,
+  validateBrand,
   slugify,
   sniffImageType,
   validateProduct,
@@ -29,6 +35,49 @@ const PRODUCT_ID = "9a000000-0000-4000-8000-000000000001";
 const CATEGORY_DEPT = "c1000000-0000-4000-8000-000000000001";
 const CATEGORY_SUB = "c2000000-0000-4000-8000-000000000001";
 const VARIANT_ID = "9b000000-0000-4000-8000-000000000001";
+const BRAND_PARENT_ID = "b1000000-0000-4000-8000-0000000000a1";
+const BRAND_CHILD_ID = "b1000000-0000-4000-8000-0000000000a2";
+const BRAND_PLAIN_ID = "b1000000-0000-4000-8000-0000000000a3";
+const BRAND_NEW_ID = "b1000000-0000-4000-8000-0000000000ff";
+
+function brandRecords(): BrandRecord[] {
+  const base = {
+    is_active: true,
+    parent_id: null,
+    logo_path: null,
+    logo_url: null,
+    website_url: null,
+  };
+  return [
+    {
+      ...base,
+      id: BRAND_PARENT_ID,
+      slug: "test-only-parent",
+      name: "TEST ONLY Parent",
+      name_ar: "رئيسية اختبار",
+      sort_order: 10,
+    },
+    {
+      ...base,
+      id: BRAND_CHILD_ID,
+      slug: "test-only-child",
+      name: "TEST ONLY Child",
+      name_ar: null,
+      sort_order: 11,
+      parent_id: BRAND_PARENT_ID,
+    },
+    {
+      ...base,
+      id: BRAND_PLAIN_ID,
+      slug: "test-only-plain",
+      name: "TEST ONLY Plain",
+      name_ar: null,
+      sort_order: 20,
+      logo_path: `brands/${BRAND_PLAIN_ID}/logo.svg`,
+      logo_url: "https://example.test/logo.svg",
+    },
+  ];
+}
 
 let root: Root | undefined;
 let container: HTMLDivElement;
@@ -264,6 +313,11 @@ function catalogApi(overrides: Partial<CatalogAdminApi> = {}): CatalogAdminApi {
     reorderImages: vi.fn(async () => {}),
     setPrimaryImage: vi.fn(async () => {}),
     deleteImage: vi.fn(async () => {}),
+    listBrandRecords: vi.fn(async () => brandRecords()),
+    saveBrand: vi.fn(async (id: string | null) => id ?? BRAND_NEW_ID),
+    setBrandActive: vi.fn(async () => {}),
+    uploadBrandLogo: vi.fn(async () => {}),
+    removeBrandLogo: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -316,7 +370,7 @@ describe("admin catalog access", () => {
     const tabs = [...container.querySelectorAll('[role="tab"]')].map((t) =>
       t.textContent?.trim(),
     );
-    expect(tabs).toEqual(["Catalog"]);
+    expect(tabs).toEqual(["Catalog", "Products", "Brands"]);
     expect(container.textContent).toContain("TEST ONLY gloves");
     expect(orders.listOrders).not.toHaveBeenCalled();
   });
@@ -778,5 +832,232 @@ describe("catalog validation helpers", () => {
     expect(toCatalogError(new TypeError("Failed to fetch")).code).toBe(
       "network",
     );
+  });
+});
+
+// ------------------------------------------------------------------ brands
+
+async function pickLogo(file: File) {
+  const element = field<HTMLInputElement>("logo");
+  Object.defineProperty(element, "files", {
+    value: [file],
+    configurable: true,
+  });
+  await act(async () => {
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
+async function openBrands(api: CatalogAdminApi) {
+  await render(
+    <AdminPage api={ordersApi("catalog_manager")} catalogApi={api} />,
+    staffUser,
+  );
+  await click(buttonNamed("Brands"));
+}
+
+describe("brand management", () => {
+  it("lists brands with parents, order and the logos still needed", async () => {
+    const api = catalogApi();
+    await openBrands(api);
+    expect(api.listBrandRecords).toHaveBeenCalled();
+    const child = container.querySelector('[data-brand="test-only-child"]');
+    expect(child?.textContent).toContain("TEST ONLY Parent");
+    expect(child?.textContent).toContain("11");
+    expect(container.textContent).toContain(
+      "Logos still needed: TEST ONLY Parent, TEST ONLY Child.",
+    );
+    expect(
+      container.querySelector('img[src="https://example.test/logo.svg"]'),
+    ).toBeTruthy();
+  });
+
+  it("creates a brand after client checks and opens it", async () => {
+    const api = catalogApi();
+    await openBrands(api);
+    await click(buttonNamed("New brand"));
+    await submit(container.querySelector('form[aria-label="Brand details"]'));
+    expect(container.textContent).toContain("Required.");
+    await type("name", "TEST ONLY New");
+    await type("website_url", "http://insecure.example");
+    await submit(container.querySelector('form[aria-label="Brand details"]'));
+    expect(container.textContent).toContain("Enter a full https:// address");
+    expect(api.saveBrand).not.toHaveBeenCalled();
+    await type("website_url", "https://example.test");
+    await type("name_ar", "جديدة اختبار");
+    await choose("parent_id", BRAND_PARENT_ID);
+    await type("sort_order", "15");
+    await submit(container.querySelector('form[aria-label="Brand details"]'));
+    expect(api.saveBrand).toHaveBeenCalledWith(null, {
+      name: "TEST ONLY New",
+      name_ar: "جديدة اختبار",
+      parent_id: BRAND_PARENT_ID,
+      website_url: "https://example.test",
+      sort_order: "15",
+    });
+  });
+
+  it("offers only top-level brands as parents and locks brands that have sub-brands", async () => {
+    const api = catalogApi();
+    await openBrands(api);
+    await click(buttonNamed("TEST ONLY Parent"));
+    const parentSelect = field<HTMLSelectElement>("parent_id");
+    expect(parentSelect.disabled).toBe(true);
+    await click(buttonNamed("Back to brands"));
+    await click(buttonNamed("TEST ONLY Plain"));
+    const options = [...field<HTMLSelectElement>("parent_id").options].map(
+      (o) => o.value,
+    );
+    expect(options).toEqual(["", BRAND_PARENT_ID]);
+  });
+
+  it("shows server errors for parent rules", async () => {
+    const api = catalogApi({
+      saveBrand: vi
+        .fn<CatalogAdminApi["saveBrand"]>()
+        .mockRejectedValue(new CatalogError("brand_parent_too_deep")),
+    });
+    await openBrands(api);
+    await click(buttonNamed("TEST ONLY Plain"));
+    await submit(container.querySelector('form[aria-label="Brand details"]'));
+    expect(container.textContent).toContain(
+      "A sub-brand cannot be a parent. Choose a top-level brand.",
+    );
+  });
+
+  it("checks logo files before uploading and uploads valid ones", async () => {
+    const api = catalogApi();
+    await openBrands(api);
+    await click(buttonNamed("TEST ONLY Parent"));
+    await pickLogo(new File(["x"], "logo.jpg", { type: "image/jpeg" }));
+    expect(container.textContent).toContain(
+      "Only PNG, WebP or SVG logos are accepted.",
+    );
+    await pickLogo(
+      new File([new Uint8Array(1024 * 1024 + 1)], "big.png", {
+        type: "image/png",
+      }),
+    );
+    expect(container.textContent).toContain("The logo is larger than 1 MB.");
+    expect(api.uploadBrandLogo).not.toHaveBeenCalled();
+    const file = new File(["<svg></svg>"], "logo.svg", {
+      type: "image/svg+xml",
+    });
+    await pickLogo(file);
+    expect(api.uploadBrandLogo).toHaveBeenCalledWith(
+      expect.objectContaining({ id: BRAND_PARENT_ID }),
+      file,
+    );
+    expect(container.textContent).toContain("Logo uploaded.");
+  });
+
+  it("removes a logo only after confirmation, and archives brands", async () => {
+    const api = catalogApi();
+    await openBrands(api);
+    await click(buttonNamed("TEST ONLY Plain"));
+    await click(buttonNamed("Remove logo"));
+    expect(api.removeBrandLogo).not.toHaveBeenCalled();
+    await click(buttonNamed("Confirm remove"));
+    expect(api.removeBrandLogo).toHaveBeenCalledWith(
+      expect.objectContaining({ id: BRAND_PLAIN_ID }),
+    );
+    await click(buttonNamed("Archive brand"));
+    expect(api.setBrandActive).toHaveBeenCalledWith(BRAND_PLAIN_ID, false);
+  });
+});
+
+describe("brand validation", () => {
+  const brand = {
+    name: "KNIPEX",
+    name_ar: "",
+    parent_id: null,
+    website_url: "",
+    sort_order: "",
+  };
+  it("accepts a minimal brand and checks names, websites and order", () => {
+    expect(validateBrand(brand)).toEqual({});
+    expect(validateBrand({ ...brand, name: " " })["name"]).toBeTruthy();
+    expect(validateBrand({ ...brand, name: "هنكل" })["name"]).toBeTruthy();
+    expect(
+      validateBrand({ ...brand, name: "x".repeat(101) })["name"],
+    ).toBeTruthy();
+    for (const url of [
+      "http://a.test",
+      "javascript:alert(1)",
+      "https://",
+      "https://a b.test",
+    ])
+      expect(
+        validateBrand({ ...brand, website_url: url })["website_url"],
+      ).toBeTruthy();
+    expect(
+      validateBrand({ ...brand, website_url: "https://www.knipex.com/en" }),
+    ).toEqual({});
+    expect(
+      validateBrand({ ...brand, sort_order: "10000" })["sort_order"],
+    ).toBeTruthy();
+    expect(
+      validateBrand({ ...brand, sort_order: "-1" })["sort_order"],
+    ).toBeTruthy();
+  });
+
+  it("sniffs logo types from content", () => {
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    expect(
+      sniffLogoType(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      ),
+    ).toBe("image/png");
+    expect(
+      sniffLogoType(
+        bytes(
+          '<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        ),
+      ),
+    ).toBe("image/svg+xml");
+    expect(sniffLogoType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBeNull();
+    expect(sniffLogoType(bytes("<html><svg></svg></html>"))).toBeNull();
+    expect(checkLogoFile({ type: "image/svg+xml", size: 10 })).toBeNull();
+    expect(checkLogoFile({ type: "image/gif", size: 10 })).toBe("logo_type");
+    expect(checkLogoFile({ type: "image/png", size: 0 })).toBe("image_empty");
+  });
+
+  it("rejects SVG logos with scripts, handlers, embedded content or external links", () => {
+    expect(
+      checkSvgLogo(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1" fill="#e30613"/><use href="#a"/></svg>',
+      ),
+    ).toBe(true);
+    for (const bad of [
+      "<svg><script>alert(1)</script></svg>",
+      '<svg onload="alert(1)"></svg>',
+      "<svg><foreignObject><div/></foreignObject></svg>",
+      '<svg><a href="javascript:alert(1)">x</a></svg>',
+      '<svg><image href="https://tracker.example/x.png"/></svg>',
+      '<svg><image xlink:href="data:image/png;base64,AAAA"/></svg>',
+      '<!DOCTYPE svg [<!ENTITY x "y">]><svg></svg>',
+    ])
+      expect(checkSvgLogo(bad)).toBe(false);
+  });
+
+  it("builds logo paths from ids only", () => {
+    expect(
+      logoObjectPath(
+        BRAND_PLAIN_ID,
+        "image/svg+xml",
+        "0b1c2d3e-aaaa-4bbb-8ccc-000000000001",
+      ),
+    ).toBe(`brands/${BRAND_PLAIN_ID}/0b1c2d3e-aaaa-4bbb-8ccc-000000000001.svg`);
+    expect(() => logoObjectPath("../x", "image/png", BRAND_PLAIN_ID)).toThrow();
+  });
+
+  it("maps the database brand errors", () => {
+    expect(
+      toCatalogError({ message: "brand_has_sub_brands", code: "P0001" }).code,
+    ).toBe("brand_has_sub_brands");
+    expect(
+      toCatalogError({ message: "brand_parent_too_deep", code: "P0001" }).code,
+    ).toBe("brand_parent_too_deep");
   });
 });

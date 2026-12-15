@@ -561,6 +561,150 @@ Hosted rollout (2026-12-15):
 - The actions have not yet been clicked through on hosted: no open (placed or shipped) order
   exists there.
 
+## P3 brands on the storefront (2026-12-15, branch `claude/brands-storefront`)
+
+Owner decisions (2026-12-15):
+- Henkel is a parent brand; LOCTITE, BONDERITE and TEROSON are separate brands linked to it.
+  No other Henkel brands for now.
+- Confirmed readings: "TEROSAN" = TEROSON, "BESSE" = BESSEY, Bosch = Bosch Professional,
+  MICROTECH = MICROTECH precision measuring instruments.
+- Intersystem is left out for now (company not identified); staff can add it from `/admin`.
+- KNIPEX VDE gets no separate feature: VDE products are simply KNIPEX products.
+
+Files:
+- Migration `supabase/migrations/20261216150000_brands_storefront.sql` (forward-only):
+  - `brands` gains `parent_id` (one level only: a sub-brand cannot be a parent and a brand with
+    sub-brands cannot get a parent; enforced by the `SECURITY INVOKER` trigger
+    `app_private.check_brand_parent`, errors `brand_parent_too_deep`, `brand_has_sub_brands`,
+    `brand_parent_not_found`), `logo_path`, `website_url` (https only), `sort_order` (0–9999),
+    and length checks on name (100), name_ar (100) and slug (80). Staff get UPDATE on the new
+    columns; the audit trigger now also fires for them. Still no DELETE grant.
+  - Storage: PUBLIC bucket `brand-logos` (1 MB, PNG/WebP/SVG). Logos are served by public URL.
+    Staff only may upload, only to `brands/<existing brand uuid>/<[a-z0-9_-] name>.(png|webp|svg)`;
+    no overwrite (no UPDATE policy); delete only once no brand points at the object; listing is
+    staff only. Restrictive policies require `logo_path` to point at an uploaded object.
+  - No `SECURITY DEFINER` function; anon can execute nothing new.
+- Seed `supabase/migrations/20261216150100_brands_seed.sql`: Henkel (10), LOCTITE (11),
+  BONDERITE (12), TEROSON (13), KNIPEX (20), Wera (30), SHOWA (40), HAZET (50),
+  Bosch Professional (60), MICROTECH (70), BESSEY (80), with Arabic names. No logos and no
+  websites. Re-running is a no-op; a slug that exists with different values raises.
+- Rollback: `supabase/rollback/20261216150000_brands_storefront.rollback.sql` (manual; refuses if
+  logos, websites, staff-made parent links or products using a seeded brand exist).
+- Tests: `supabase/tests/brands.test.sql` (53 pgTAP). `catalog_foundation` test 6 now ignores the
+  reviewed brand seed. Local results on PostgreSQL 16.15 with the stub: admin_catalog 93/93,
+  brands 53/53, catalog_foundation 53/53, order_cancel 53/53, order_delivery_survey 45/45,
+  orders_checkout 93/93; also when both new files are applied in one transaction; rollback then
+  reapply is clean.
+- Storefront: `/brands` page (logo tiles, sub-brands under their parent, trademark note); "Our
+  brands" strip on the home page; "Our brands" in the footer; `/shop?brand=<slug>` filter
+  with a brand banner (logo, parent link, sub-brands, website). A parent brand's page includes
+  its sub-brands' products. The brand on product pages links to its products. Files:
+  `src/features/store/brands.ts`, `BrandsPage.tsx`, `src/routes/brands.tsx`.
+- Admin: `/admin` → Catalog → Brands (`src/features/admin/catalog/BrandsAdmin.tsx`): create and
+  edit names, Arabic name, parent, display order and website; upload/replace/remove the logo;
+  archive/restore. It lists the logos still missing. The client checks logo type by content and
+  rejects SVGs with scripts, event handlers, embedded content or external links.
+  Shared helpers moved to `src/features/admin/catalog/shared.ts` and `fields.tsx`.
+- Vitest: `src/test/brands.test.tsx` (10) and brand cases in `src/test/admin-catalog.test.tsx`.
+
+Hosted rollout (2026-12-15, approved by the owner):
+- Pre-checks (read-only): history was the expected 9 versions ending at `20261216120000`;
+  0 brands; only the `product-images` bucket.
+- Dry run of both files in one transaction ending in a RAISE: 11 brands, 3 with a parent, bucket
+  as designed, 9 brand policies; nothing persisted.
+- Applied both files in one committed transaction behind a history guard, and recorded
+  `20261216150000 brands_storefront` and `20261216150100 brands_seed` in
+  `supabase_migrations.schema_migrations`.
+- Verified: 11 brands (LOCTITE, BONDERITE, TEROSON under Henkel); public `brand-logos` bucket,
+  1 MB, PNG/WebP/SVG; 9 brand policies; no new SECURITY DEFINER function; anon can still execute
+  only the two survey functions; no DELETE grant on brands; other row counts unchanged.
+- pgTAP on hosted in batches that always abort (TAP collected in a temp table, returned by a
+  final RAISE): `brands` 53/53, `admin_catalog` 93/93, `catalog_foundation` 50/53. The 3 failures
+  (tests 30, 31, 35) are pre-existing and unrelated to brands: they count all public products and
+  variants, and the TEST product was re-published for preview testing (see "Vercel preview
+  hosting"). A read-only snapshot before and after the runs matched exactly.
+
+Logos: none are uploaded yet. The cloud environment cannot reach brand websites, so the owner
+will provide the official files (SVG or transparent PNG from each brand's site or media kit)
+for all 11 brands, to upload unaltered from `/admin` → Catalog → Brands.
+
+## Search, product images and more TEST products (2026-12-15, branch `claude/brands-storefront`)
+
+- Search (`src/features/store/search.ts`): text is normalized (case, Latin accents, Arabic
+  diacritics and letter variants أ/إ/آ→ا, ة→ه, ى→ي, Arabic-Indic digits); every word must match
+  somewhere in the name (EN/AR), SKU, brand, parent brand, department, subcategory or spec values,
+  in any order; "50ml" finds "50 ml" and "mis0002" finds "MIS-0002". Without an explicit price
+  sort, results are ranked (exact SKU, name starts with, name contains, word starts).
+- Header search (`src/features/store/SearchBox.tsx`): still a plain GET form to `/search`; with
+  JavaScript it suggests up to 5 products (photo or department icon, brand, SKU, price), matching
+  brands and departments/subcategories, plus "See all results". WAI-ARIA combobox (arrow keys,
+  Enter, Escape), clear button, empty searches are not submitted, and the box shows the current
+  term on `/search`. The catalog is fetched once on first focus and searched in the browser.
+- Product images on the storefront: the catalog query embeds `product_media` and signs the photo
+  URLs of the private `product-images` bucket in one request (1 hour). Cards show the primary
+  photo; the product page shows a gallery with thumbnails. Products without photos keep the
+  department icon.
+- Shared class names and department icons moved to `src/features/store/styles.ts` (re-exported
+  from `ui.tsx`).
+- Hosted TEST data added on 2026-12-15 (owner request), all `TEST ONLY` and public, each with an
+  inventory row and an `adjustment` ledger row ("TEST ONLY: initial stock for preview testing"):
+  `test-only-combination-pliers` (KNIPEX, TEST-ONLY-0002, 45.500, 20),
+  `test-only-screwdriver-set` (Wera, TEST-ONLY-0003, 62.000, 4 → low stock),
+  `test-only-nitrile-work-gloves` (SHOWA, TEST-ONLY-0004, 8.750, 100),
+  `test-only-threadlocker` (LOCTITE, TEST-ONLY-0005, 38.250, 12). Archive them before launch.
+  Their sample images ("TEST ONLY · SAMPLE IMAGE") must be uploaded by staff in `/admin`: the
+  cloud session has no staff login and must not use the service-role key.
+- Tests: `src/test/search.test.tsx` (10).
+
+## Quote requests (2026-12-15, branch `claude/brands-storefront`)
+
+Flow agreed with the owner: anyone (no account needed) sends a request from `/quote`; it appears
+in `/admin` → Quotes; an admin reviews it, which emails the customer once that the request is
+being handled and that the team will contact them soon; the team follows up by hand (phone or
+email, notes kept in the request) and closes it with an outcome. No team email alert (admin list
+only).
+
+- Migration `supabase/migrations/20261216170000_quote_requests.sql` (forward-only):
+  - `quote_requests` (reference `Q-000001`, contact details, requirements, optional cart snapshot
+    `[{sku,name,quantity}]` ≤ 100 lines, locale, status `new → in_review → closed`, outcome
+    `won | lost | no_response | spam`, admin-only `staff_note` ≤ 2000, idempotency key) and the
+    `quote_emails` outbox (one "being handled" email per request).
+  - `submit_quote_request(jsonb, uuid)`: anon + authenticated, SECURITY DEFINER; validates and
+    normalizes input, links `customer_id` when signed in, rate limits (5 per email per 24 h,
+    60 overall per 10 min), idempotent per key. Sends no email.
+  - `review_quote_request(uuid)` (admin, SECURITY DEFINER): `new → in_review`, queues the email
+    once; repeat calls change nothing. `close_quote_request(uuid, outcome, note)` (admin):
+    closes from new/in_review, appends the closing note, stops an unsent email.
+  - `claim_quote_email` / `complete_quote_email`: service_role only (same lease rules as orders).
+  - RLS: only active admins read requests/emails and may update `staff_note`; catalog managers,
+    customers and anon read nothing.
+- Edge Function `supabase/functions/review-quote` (`verify_jwt` on): calls `review_quote_request`
+  as the caller, then sends the email with Resend through `_shared/quote-email.ts` (EN/AR,
+  escaped, Idempotency-Key `quote-in-review/<id>`). 200 when sent, 207 when reviewed but the email
+  was not sent (the admin screen offers "Retry the email").
+- Frontend: `src/features/quotes/` (`QuotePage.tsx` form with spam trap, cart items checkbox and
+  pre-fill for signed-in customers; `QuotesAdmin.tsx` list/filters/detail with review, notes,
+  close; `service.ts`). `/admin` shows a Quotes tab (with the count of new requests) to admins.
+- Tests: `supabase/tests/quote_requests.test.sql` (56 pgTAP); the allowlists in
+  `catalog_foundation.test.sql` now include the three quote functions. Vitest:
+  `src/test/quote-email.test.ts`, `src/test/admin-quotes.test.tsx`, quote cases in
+  `src/test/support-pages.test.tsx`.
+- Rollback: `supabase/rollback/20261216170000_quote_requests.rollback.sql` (refuses if any
+  request exists).
+- Hosted rollout (2026-12-15, approved by the owner): history guard (11 versions ending at
+  `20261216150100`), dry run ending in a RAISE (2 tables, 5 functions, 3 policies; nothing
+  persisted), then applied in one transaction and recorded as `20261216170000 quote_requests`.
+  Verified: RLS on both tables, anon has no table grants, anon can execute only the two survey
+  functions and `submit_quote_request`, only service_role can claim quote emails. pgTAP on hosted
+  (always aborted): `quote_requests` 56/56; `catalog_foundation` 48/53, where tests 30, 31, 35, 48
+  and 49 count all public products and fail because of the TEST products (none involve quotes;
+  the allowlist tests 50 and 51 pass). The aborted runs advanced `quote_number_seq`, so the
+  first real reference will not be Q-000001. Edge Function `review-quote` v1 deployed
+  (`verify_jwt` on; 401 without a token).
+- Emails use the same Resend secrets as orders (`RESEND_API_KEY`, `ORDER_EMAIL_FROM`, optional
+  `ORDER_EMAIL_REPLY_TO`). While the sender is Resend's sandbox, emails reach only the Resend
+  account owner and Resend test addresses.
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

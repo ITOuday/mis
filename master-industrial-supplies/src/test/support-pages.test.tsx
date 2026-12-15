@@ -1,7 +1,10 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import type { User } from "@supabase/supabase-js";
+import { AuthContext, type AuthContextValue } from "@/features/auth/context";
+import type { QuoteSubmitter } from "@/features/quotes/QuotePage";
 import { StoreProvider } from "@/features/store/state";
 import { SiteHeader } from "@/features/store/ui";
 import { QuotePage, InformationPage } from "@/features/company/SupportPages";
@@ -40,48 +43,144 @@ async function click(text: string) {
   expect(button).toBeTruthy();
   await act(async () => button!.click());
 }
-async function submit(form: HTMLFormElement) {
+async function submit_(form: HTMLFormElement) {
   await act(async () => {
     form.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
   });
 }
 function fill(form: HTMLFormElement, name: string, value: string) {
   const field = form.elements.namedItem(name) as HTMLInputElement;
   field.value = value;
 }
+function withAuth(node: ReactNode, user: User | null = null) {
+  const value: AuthContextValue = {
+    client: null,
+    session: null,
+    user,
+    loading: false,
+    sessionError: "",
+  };
+  return <AuthContext.Provider value={value}>{node}</AuthContext.Provider>;
+}
+const filledForm = () => {
+  const form = container.querySelector<HTMLFormElement>(
+    'form[aria-label="Quote request form"]',
+  )!;
+  fill(form, "name", "TEST ONLY Buyer");
+  fill(form, "email", "delivered@resend.dev");
+  fill(form, "city", "Tripoli");
+  fill(form, "requirements", "TEST ONLY: 10 pairs of gloves, size 9");
+  return form;
+};
 describe("Quote requests", () => {
-  it("copies cart references into a draft and preserves the draft when editing", async () => {
+  it("sends the request with the cart items and shows the reference", async () => {
     localStorage.setItem(
       "mis-cart",
       '[{"productId":"safety-helmet","quantity":2}]',
     );
-    await render(<QuotePage />);
+    const submit = vi.fn<QuoteSubmitter>(async () => ({
+      ok: true as const,
+      reference: "Q-000042",
+    }));
+    await render(withAuth(<QuotePage submit={submit} />));
     const form = container.querySelector<HTMLFormElement>(
       'form[aria-label="Quote request form"]',
     )!;
     expect(form.checkValidity()).toBe(false);
-    await click("Append items from my cart");
-    expect(
-      (form.elements.namedItem("requirements") as HTMLTextAreaElement).value,
-    ).toContain("MIS-0001");
-    fill(form, "name", "Demo Customer");
-    fill(form, "email", "demo@example.com");
-    fill(form, "city", "Tripoli");
+    expect(container.textContent).toContain("Include the 1 item(s) in my cart");
+    filledForm();
+    fill(form, "phone", "+218 91 000 0000");
     expect(form.checkValidity()).toBe(true);
-    await submit(form);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Quote request preview — not sent",
+    await submit_(form);
+    expect(submit).toHaveBeenCalledTimes(1);
+    const [input, key] = submit.mock.calls[0]!;
+    expect(input).toMatchObject({
+      name: "TEST ONLY Buyer",
+      email: "delivered@resend.dev",
+      phone: "+218 91 000 0000",
+      city: "Tripoli",
+      locale: "en",
+      items: [{ sku: "MIS-0001", name: "Safety helmet EN397", quantity: 2 }],
+    });
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    const status = container.querySelector('[role="status"]')!.textContent;
+    expect(status).toContain("Q-000042");
+    expect(status).toContain("email you at delivered@resend.dev");
+  });
+
+  it("reuses the same key when retrying after a failure, and can leave the cart out", async () => {
+    localStorage.setItem(
+      "mis-cart",
+      '[{"productId":"safety-helmet","quantity":2}]',
     );
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "× 2",
+    const submit = vi
+      .fn<QuoteSubmitter>()
+      .mockResolvedValueOnce({ ok: false, error: "network" })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: "invalid_request",
+        field: "phone",
+      })
+      .mockResolvedValueOnce({ ok: false, error: "rate_limited" });
+    await render(withAuth(<QuotePage submit={submit} />));
+    const form = filledForm();
+    const include = form.elements.namedItem("include_cart") as HTMLInputElement;
+    await act(async () => include.click());
+    await submit_(form);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "could not be sent",
     );
-    expect(localStorage.getItem("mis-quote")).toBeNull();
-    await click("Edit request");
-    expect(form.hidden).toBe(false);
-    expect((form.elements.namedItem("name") as HTMLInputElement).value).toBe(
-      "Demo Customer",
+    await submit_(form);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Please check your phone number.",
+    );
+    await submit_(form);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "several requests today",
+    );
+    const keys = submit.mock.calls.map((c) => c[1]);
+    expect(new Set(keys).size).toBe(1);
+    expect(submit.mock.calls[0]![0].items).toEqual([]);
+  });
+
+  it("pre-fills a signed-in customer's details and silently drops bot submissions", async () => {
+    const submit = vi.fn<QuoteSubmitter>();
+    const user = {
+      id: "e0000000-0000-4000-8000-000000000001",
+      email: "test-customer@example.test",
+      user_metadata: {
+        full_name: "TEST ONLY Customer",
+        company: "TEST ONLY Co",
+      },
+    } as unknown as User;
+    await render(withAuth(<QuotePage submit={submit} />, user));
+    const form = container.querySelector<HTMLFormElement>(
+      'form[aria-label="Quote request form"]',
+    )!;
+    const value = (name: string) =>
+      (form.elements.namedItem(name) as HTMLInputElement).value;
+    expect(value("email")).toBe("test-customer@example.test");
+    expect(value("name")).toBe("TEST ONLY Customer");
+    expect(value("company")).toBe("TEST ONLY Co");
+    filledForm();
+    fill(form, "website", "http://spam.example");
+    await submit_(form);
+    expect(submit).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Request sent",
+    );
+  });
+
+  it("explains when requests cannot be sent (no server configured)", async () => {
+    await render(withAuth(<QuotePage />));
+    await submit_(filledForm());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "can't be sent right now",
     );
   });
 });

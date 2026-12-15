@@ -158,7 +158,7 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   branch. Follow `AGENTS.md` for the approved database/schema workflow; do not
   make schema changes outside that process.
 
-## P1 catalog foundation (drafted, not applied)
+## P1 catalog foundation (applied to hosted Supabase on 2026-12-15)
 
 - Branch: `claude/fervent-shannon-s72phu`, based on `sync/current-workspace`.
 - The owner manages the Supabase project directly and explicitly authorised CLI
@@ -187,14 +187,34 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   execute no app functions. Default privileges for new `public` tables are
   revoked from `anon` and `authenticated`.
 - No products, brands, variants, media, storage buckets or staff rows are created.
-- Verified only on a throwaway local PostgreSQL 17.12 with Supabase role and
+- Verified first on a throwaway local PostgreSQL 17.12 with Supabase role and
   `auth.uid()` stand-ins: migrations apply, pgTAP 53/53 passes, seed conflict
-  scenarios raise, and apply, rollback and reapply succeed. `supabase test db`
-  and the hosted project were not used.
-- Before any hosted push: the owner approves read-only checks
-  (`supabase migration list --linked`, list of `public` tables), reviews the
-  slugs, reviews the `db push --dry-run` output, and takes a schema backup.
-  The two temporary `todos` migrations may still appear in the hosted history.
+  scenarios raise, and apply, rollback and reapply succeed.
+- Applied to the hosted project on 2026-12-15, at the owner's request, through
+  the Supabase Management API (`/v1/projects/{ref}/database/query`, running as
+  `postgres`) from a cloud session:
+  - Pre-checks (read-only): `public` was empty, and the migration history held
+    only the two temporary `todos` versions (`20261215010537`, `20261215010938`).
+  - A dry run in a transaction ending in `ROLLBACK` was confirmed to leave no
+    trace. Then both files were applied in one committed transaction, and
+    `supabase_migrations.schema_migrations` received versions `20261215120000`
+    and `20261215120100`, matching the repo filenames, so `supabase migration
+    list` and future `db push` stay in sync.
+  - Hosted verification: 6 tables owned by `postgres` with RLS on, 21 policies,
+    40 categories (8 + 32, all public), every other table empty, no
+    `SECURITY DEFINER` functions, no app functions executable by `anon`, `anon`
+    has SELECT only on the five catalog tables, and nobody has TRUNCATE.
+  - The 53 pgTAP tests were also run against hosted in a batch that always rolls
+    back: 53/53 passed, and row counts and installed extensions were unchanged
+    afterwards (pgTAP was not left installed).
+  - No schema backup was taken because `public` was empty before the change.
+    The rollback script remains valid while the catalog and staff tables hold
+    no data.
+- The category slugs went live as proposed. Changing them now needs a new
+  migration.
+- A Supabase personal access token is saved as a network secret on the
+  owner's personal cloud environment "mis" (for `api.supabase.com`). Remove or
+  rotate it there when it is no longer needed.
 
 ## Not implemented yet
 

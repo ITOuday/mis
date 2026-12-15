@@ -12,7 +12,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useAuth } from "@/features/auth/useAuth";
 import {
   deliverOrder,
-  fetchIsAdmin,
   getOrderDetail,
   listAllOrders,
   shipOrder,
@@ -23,6 +22,13 @@ import {
   type ShipResult,
 } from "@/features/orders/service";
 import { useStore } from "@/features/store/state";
+import { CatalogAdmin } from "@/features/admin/catalog/CatalogAdmin";
+import {
+  fetchStaffRole,
+  supabaseCatalogAdminApi,
+  type CatalogAdminApi,
+  type StaffRole,
+} from "@/features/admin/catalog/service";
 import {
   Money,
   StoreShell,
@@ -32,36 +38,43 @@ import {
   useText,
 } from "@/features/store/ui";
 
-// Admin order area. Access is enforced on the server: row level security returns other
-// customers' orders only to active `admin` staff, and public.mark_order_shipped() and
-// public.mark_order_delivered() re-check the role. The checks below only decide what to render; they grant nothing.
+// Staff area. Access is enforced on the server: row level security returns other customers'
+// orders only to active `admin` staff, public.mark_order_shipped() and mark_order_delivered()
+// re-check the role, and
+// catalog writes are limited to active `admin` / `catalog_manager` staff by RLS, grants,
+// adjust_stock() and Storage policies. The checks below only decide what to render.
 
 /** Server calls used by the admin area; injectable for tests. */
 export type AdminApi = {
-  isAdmin: (userId: string) => Promise<boolean>;
+  staffRole: (userId: string) => Promise<StaffRole | null>;
   listOrders: () => Promise<AdminOrderRow[]>;
   getOrder: (id: string) => Promise<AdminOrderDetail | null>;
   ship: (input: Parameters<typeof shipOrder>[1]) => Promise<ShipResult>;
   deliver: (orderId: string) => Promise<ShipResult>;
 };
 const supabaseAdminApi = (client: SupabaseClient): AdminApi => ({
-  isAdmin: (userId) => fetchIsAdmin(client, userId),
+  staffRole: (userId) => fetchStaffRole(client, userId),
   listOrders: () => listAllOrders(client),
   getOrder: (id) => getOrderDetail(client, id),
   ship: (input) => shipOrder(client, input),
   deliver: (orderId) => deliverOrder(client, orderId),
 });
 
-export function AdminPage({ api }: { api?: AdminApi } = {}) {
+export function AdminPage({
+  api,
+  catalogApi,
+}: { api?: AdminApi; catalogApi?: CatalogAdminApi } = {}) {
   const { client, user, loading } = useAuth();
   const text = useText();
   const adminApi = api ?? (client ? supabaseAdminApi(client) : null);
+  const catalog =
+    catalogApi ?? (client ? supabaseCatalogAdminApi(client) : null);
   const access = useQuery({
     queryKey: ["admin", "access", user?.id],
-    queryFn: () => adminApi!.isAdmin(user!.id),
+    queryFn: () => adminApi!.staffRole(user!.id),
     enabled: !!adminApi && !!user,
   });
-  const title = text("Order administration", "إدارة الطلبات");
+  const title = text("Administration", "الإدارة");
 
   let body: React.ReactNode;
   if (loading) {
@@ -70,7 +83,7 @@ export function AdminPage({ api }: { api?: AdminApi } = {}) {
         {text("Checking your session…", "جارٍ التحقق من جلستك…")}
       </p>
     );
-  } else if (!adminApi) {
+  } else if (!adminApi || !catalog) {
     body = (
       <p role="alert">
         {text("Administration is unavailable.", "الإدارة غير متاحة حالياً.")}
@@ -103,19 +116,71 @@ export function AdminPage({ api }: { api?: AdminApi } = {}) {
         </h2>
         <p className="mt-3 text-muted-foreground">
           {text(
-            "This area is limited to authorized administrators.",
-            "هذه المنطقة مخصصة للمسؤولين المخولين فقط.",
+            "This area is limited to authorized staff.",
+            "هذه المنطقة مخصصة للموظفين المخولين فقط.",
           )}
         </p>
       </div>
     );
   } else {
-    body = <AdminOrders api={adminApi} />;
+    body = <StaffArea role={access.data} api={adminApi} catalog={catalog} />;
   }
   return (
     <StoreShell title={title} trail={text("Admin", "الإدارة")}>
       {body}
     </StoreShell>
+  );
+}
+
+/** Admins see Orders and Catalog; catalog managers see Catalog only (orders are admin-only in RLS). */
+function StaffArea({
+  role,
+  api,
+  catalog,
+}: {
+  role: StaffRole;
+  api: AdminApi;
+  catalog: CatalogAdminApi;
+}) {
+  const text = useText();
+  const [tab, setTab] = useState<"orders" | "catalog">(
+    role === "admin" ? "orders" : "catalog",
+  );
+  const tabs =
+    role === "admin"
+      ? ([
+          ["orders", text("Orders", "الطلبات")],
+          ["catalog", text("Catalog", "الكتالوج")],
+        ] as const)
+      : ([["catalog", text("Catalog", "الكتالوج")]] as const);
+  const active = role === "admin" ? tab : "catalog";
+  return (
+    <div className="space-y-6">
+      <div
+        role="tablist"
+        aria-label={text("Administration sections", "أقسام الإدارة")}
+        className="flex gap-2 border-b"
+      >
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={active === id}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${active === id ? "border-primary text-primary" : "border-transparent"}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {active === "orders" ? (
+          <AdminOrders api={api} />
+        ) : (
+          <CatalogAdmin api={catalog} />
+        )}
+      </div>
+    </div>
   );
 }
 

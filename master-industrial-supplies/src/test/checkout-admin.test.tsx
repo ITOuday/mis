@@ -486,7 +486,7 @@ const detail = {
 
 function adminApi(overrides: Partial<AdminApi> = {}): AdminApi {
   return {
-    isAdmin: vi.fn(async () => true),
+    staffRole: vi.fn(async () => "admin" as const),
     listOrders: vi.fn(async () => [detail]),
     getOrder: vi.fn(async () => detail),
     ship: vi.fn(async () => ({
@@ -512,7 +512,7 @@ describe("admin area", () => {
   });
 
   it("denies non-admins and loads no orders", async () => {
-    const api = adminApi({ isAdmin: vi.fn(async () => false) });
+    const api = adminApi({ staffRole: vi.fn(async () => null) });
     await render(<AdminPage api={api} />, verifiedUser);
     expect(container.textContent).toContain("Access denied");
     expect(api.listOrders).not.toHaveBeenCalled();

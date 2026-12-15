@@ -311,6 +311,120 @@ Setup still needed by the owner:
    Never put a user ID in the repository. To revoke an admin:
    `update public.staff_members set is_active = false, revoked_at = now() where user_id = ...`.
 
+## P2 staff catalog management (applied to hosted on 2026-12-15)
+
+Branch: `claude/youthful-hamilton-5bzk0r`, based on `main` at dd47b83.
+
+Files:
+
+- Migration `supabase/migrations/20261215230000_admin_catalog_management.sql` (forward-only;
+  the applied migrations are unchanged). It adds:
+  - `public.adjust_stock(variant, on_hand, low_stock_threshold, reason, expected_on_hand)`:
+    active `admin`/`catalog_manager` only, `SECURITY DEFINER`. A reason (3–500 chars) is
+    required; values must be whole numbers 0–1,000,000; on-hand can never go below reserved;
+    a stale `expected_on_hand` is refused (`stock_changed`). Every real change writes an
+    `adjustment` row (with the reason and the editor) to `stock_movements`; a no-op writes
+    nothing. The ledger gained `threshold_before`/`threshold_after`, so threshold-only changes
+    are logged too. Nobody has direct write grants on `inventory_levels` or `stock_movements`;
+    the public stock band is still set only by the existing trigger.
+  - Status lifecycle trigger: draft→active (publish; needs an active default variant, sets
+    `published_at`), active→draft (unpublish), draft/active→archived, archived→draft.
+    Anything else raises `invalid_status_transition`. A restrictive RLS policy makes staff
+    inserts drafts only. There is still no DELETE grant on products, variants or brands.
+  - `created_by`/`updated_by` are forced to `auth.uid()` for API writes (trigger).
+  - `products_specs_shape` check: at most 50 `{label_en, value_en, label_ar?, value_ar?}`
+    rows of non-empty strings ≤ 200 chars (the admin UI requires both languages).
+  - `SECURITY INVOKER` helpers that keep the caller's RLS and grants:
+    `set_default_variant`, `reorder_product_media`, `set_primary_product_media`.
+  - Storage: private bucket `product-images` (5 MB limit, JPEG/PNG/WebP only) and policies on
+    `storage.objects`. Anyone may read an object only while a `product_media` row they can see
+    points at it, so anon sees images of public products only; staff read all. Only staff may
+    upload, and only to `products/<existing product uuid>/<[a-z0-9_-] name>.(jpg|jpeg|png|webp)`,
+    with no `..` and no sub-folders. There is no UPDATE policy, so objects can't be overwritten.
+    Staff may delete an object only once no `product_media` row references it. A restrictive
+    policy requires an image `product_media` row to point at an uploaded object.
+  - Orders are untouched: catalog managers still cannot read orders, items or customer
+    emails, or ship.
+- Rollback: `supabase/rollback/20261215230000_admin_catalog_management.rollback.sql` (manual;
+  refuses if images, image metadata or threshold-only ledger rows exist).
+- Tests:
+  - `supabase/tests/admin_catalog.test.sql`: 93 pgTAP tests covering anon, customer with forged
+    metadata, revoked staff, catalog manager and admin; orders staying admin-only; stock
+    ledger and invalid values; lifecycle; images and storage policies.
+  - `catalog_foundation.test.sql`: the `SECURITY DEFINER` allow-list now includes
+    `public.adjust_stock`.
+  - Local results on PostgreSQL 17.12 with `supabase/local-test/supabase_stub.sql`, which
+    mirrors the hosted Storage tables and the `protect_delete` trigger: 93/93, 53/53, 93/93.
+    Apply → rollback → reapply is clean.
+- Frontend:
+  - `/admin` now loads the caller's staff role. Admins get the Orders and Catalog tabs;
+    catalog managers get Catalog only and never load orders.
+  - `src/features/admin/catalog/`:
+    - `CatalogAdmin.tsx`: list with search and status/category filters; editor for EN/AR
+      details, subcategory, brand (pick or create), bilingual specs, variants (SKU, 3-decimal
+      LYD price, minimum order, unit, default, active), stock adjustment with a reason, images
+      (upload, reorder, primary, delete with confirmation) and publish/unpublish/archive/restore.
+    - `service.ts`: Supabase calls plus error mapping.
+    - `validation.ts`: client checks and image-type sniffing.
+  - Tests: `src/test/admin-catalog.test.tsx` (21).
+- Image upload flow: the type, size and magic bytes are checked in the browser. The object is
+  uploaded to a generated path, never the file name, then the metadata row is inserted; if
+  that insert fails, the object is removed. Delete removes the metadata first, then the object.
+- The storefront does not display product images yet. The bucket is private, so showing them
+  needs signed URLs or authenticated downloads (the read policy already allows anon for
+  public products).
+
+Hosted pre-checks (read-only, 2026-12-15): migrations up to `20261215200000`; no buckets and
+no storage policies; Storage tables are owned by `supabase_storage_admin`, and `postgres` can
+insert buckets; direct storage DELETEs need `storage.allow_delete_query`; the one product's
+specs satisfy the new check; the one `adjustment` ledger row has a note.
+
+Hosted rollout (2026-12-15, approved by the owner):
+
+- Dry run: the migration and each pgTAP suite ran in batches that always abort with a final
+  RAISE, so nothing persisted. `admin_catalog` passed 93/93.
+- Two existing suites have failures on hosted with or without this migration, so they are not
+  regressions. They come from the recorded test data:
+  - `catalog_foundation`: 51/53. Test 6 expects an empty catalog, and test 39 expects 2
+    products where the archived TEST product makes 3.
+  - `orders_checkout` aborts on a scalar subquery over all orders, because order MIS-000003
+    exists. It passes 93/93 locally.
+  - Making those suites independent of hosted data is a follow-up.
+- Follow-up done (2026-12-15, tests only, no migration changed): the affected assertions are
+  now scoped to each suite's own fixture IDs. `catalog_foundation` test 6 counts only catalog
+  and staff rows at least as old as the category seed (anything a migration seeded), and
+  test 39 counts the two fixture products. In `orders_checkout`, the owner and admin queries
+  and the direct-write checks on `orders`, `order_items`, `order_emails`, `stock_movements` and
+  `inventory_levels` now filter on the suite's orders or variants. Verified locally on
+  PostgreSQL 17.12 with the stub, both on an empty database and with a local stand-in for the
+  hosted TEST data (archived product + variant, one admin, 2 ledger rows, order MIS-000003):
+  `admin_catalog` 93/93, `catalog_foundation` 53/53, `orders_checkout` 93/93 in both cases.
+  Re-run against hosted the same day, with the owner's approval, through the Management API
+  query endpoint: each suite was one batch whose TAP output was collected in a temp table and
+  returned by a final RAISE, so every batch aborted. Hosted results: `admin_catalog` 93/93,
+  `catalog_foundation` 53/53, `orders_checkout` 93/93. A read-only snapshot before and after
+  matched on every row count, on MIS-000003 (still `placed`, 1.000 LYD, same `updated_at`), its
+  sent confirmation, the TEST inventory (1/1) and the installed extensions (pgTAP not left
+  installed). Only `order_number_seq` moved (7 -> 11), because sequences do not roll back.
+- Applied in one committed transaction. `schema_migrations` records version `20261215230000`,
+  name `admin_catalog_management`.
+- Verified after applying:
+  - the bucket is private, 5 MB, JPEG/PNG/WebP;
+  - the 4 storage policies exist;
+  - `SECURITY DEFINER` functions are exactly `sync_variant_stock_status`, `place_order`,
+    `mark_order_shipped` and `adjust_stock`;
+  - anon can execute 0 app functions; nobody can write inventory or the ledger directly;
+    there are no DELETE grants on products, variants or brands;
+  - row counts are unchanged and pgTAP was not left installed;
+  - `admin_catalog` 93/93 and `catalog_foundation` 51/53 (same two) against the live schema.
+- The test suites advanced `order_number_seq`, so some order numbers were skipped.
+
+Still open:
+
+- No live UI check yet. Use the admin account, or create a TEST ONLY catalog-manager
+  account (ask the owner first).
+- The storefront does not display images yet; that needs signed URLs.
+
 ## P1c pay on delivery, delivery, and satisfaction survey (2026-12-15)
 
 Order lifecycle, end to end:
@@ -393,24 +507,19 @@ Hosted rollout (2026-12-15, after the Supabase maintenance window):
 - Hosted data unchanged. MIS-000003 is still `placed` and unpaid, and was not
   advanced.
 
-Merge note:
-- Branch `claude/optimistic-pasteur-x12271` (admin catalog management,
-  migration `20261215230000`, already applied to hosted) is not merged yet.
-- When both branches are merged, `catalog_foundation` tests 50 and 51 need
-  combined allowlists. For 51, add `public.adjust_stock` to this branch's list.
-  For 50, keep the two survey functions.
-- `AdminPage.tsx` and `orders/service.ts` will need a manual merge.
+Merge note: branch `claude/optimistic-pasteur-x12271` (admin catalog management)
+was merged with this work. `catalog_foundation` tests 50 and 51 now list the
+functions of both, and `AdminPage.tsx` combines the catalog and order areas.
 
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery
   only), delivery fees and taxes. Today the cash collected is recorded as the
   order total; a delivery fee would need its own column and admin input.
-- Admin catalog management UI, refunds, cancellations, and inventory
-  adjustments (only the shipped and delivered actions exist).
+- Refunds, cancellations and returns.
 - Survey results report for admins (answers are stored in
   `public.order_surveys`; admins can read them via the API or SQL editor).
-- Supabase Storage and Realtime.
+- Supabase Realtime. Storefront display of product images (signed URLs).
 - Production hosting environment variables/deployment verification. The local
   `.env.local` does not configure a deployed frontend; verify the hosting
   provider's public Supabase URL and publishable-key variables separately

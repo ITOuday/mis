@@ -1,0 +1,312 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// Browser-side access to orders. Every rule (prices, stock, ownership, admin role, email
+// de-duplication) is enforced by the database and Edge Functions; this module only calls them.
+
+export type OrderErrorCode =
+  | "not_authenticated"
+  | "email_not_verified"
+  | "invalid_request"
+  | "invalid_items"
+  | "invalid_contact"
+  | "product_unavailable"
+  | "below_min_order_qty"
+  | "insufficient_stock"
+  | "idempotency_key_reused"
+  | "network"
+  | "unknown";
+
+const knownCodes = new Set<string>([
+  "not_authenticated",
+  "email_not_verified",
+  "invalid_request",
+  "invalid_items",
+  "invalid_contact",
+  "product_unavailable",
+  "below_min_order_qty",
+  "insufficient_stock",
+  "idempotency_key_reused",
+]);
+
+export class OrderError extends Error {
+  constructor(
+    readonly code: OrderErrorCode,
+    readonly detail: string | null = null,
+  ) {
+    super(code);
+    this.name = "OrderError";
+  }
+}
+
+export function toOrderError(error: unknown): OrderError {
+  if (error instanceof OrderError) return error;
+  const record =
+    error && typeof error === "object"
+      ? (error as Record<string, unknown>)
+      : {};
+  const message =
+    typeof record["message"] === "string" ? record["message"] : "";
+  const detail =
+    typeof record["details"] === "string" ? record["details"] : null;
+  if (knownCodes.has(message))
+    return new OrderError(message as OrderErrorCode, detail);
+  if (/fetch|network|Failed to fetch/i.test(message))
+    return new OrderError("network");
+  return new OrderError("unknown");
+}
+
+export type OrderContact = {
+  name: string;
+  email: string;
+  phone: string;
+  company: string;
+  city: string;
+  address: string;
+  notes: string;
+  locale: "en" | "ar";
+};
+
+export type PlacedOrder = {
+  order_id: string;
+  order_number: string;
+  status: string;
+  total_lyd: number;
+  created: boolean;
+};
+
+export async function placeOrder(
+  client: SupabaseClient,
+  input: {
+    items: { variantId: string; quantity: number }[];
+    contact: OrderContact;
+    idempotencyKey: string;
+  },
+): Promise<PlacedOrder> {
+  let response;
+  try {
+    response = await client.rpc("place_order", {
+      p_items: input.items.map((i) => ({
+        variant_id: i.variantId,
+        quantity: i.quantity,
+      })),
+      p_contact: input.contact,
+      p_idempotency_key: input.idempotencyKey,
+    });
+  } catch (error) {
+    throw toOrderError(error);
+  }
+  if (response.error) throw toOrderError(response.error);
+  const data = response.data as PlacedOrder | null;
+  if (!data?.order_id) throw new OrderError("unknown");
+  return { ...data, total_lyd: Number(data.total_lyd) };
+}
+
+export type EmailRequestStatus =
+  | "sent"
+  | "already_sent"
+  | "in_progress"
+  | "failed"
+  | "not_configured"
+  | "gave_up"
+  | "not_found"
+  | "error";
+
+async function invoke(
+  client: SupabaseClient,
+  name: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  try {
+    const { data, error } = await client.functions.invoke(name, { body });
+    if (!error) return (data ?? {}) as Record<string, unknown>;
+    // Non-2xx responses still carry a JSON status from our functions.
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) {
+      try {
+        return (await context.json()) as Record<string, unknown>;
+      } catch {
+        return { status: "error" };
+      }
+    }
+    return { status: "error" };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+const emailStatuses = new Set<string>([
+  "sent",
+  "already_sent",
+  "in_progress",
+  "failed",
+  "not_configured",
+  "gave_up",
+  "not_found",
+]);
+const asEmailStatus = (value: unknown): EmailRequestStatus =>
+  typeof value === "string" && emailStatuses.has(value)
+    ? (value as EmailRequestStatus)
+    : "error";
+
+/** Asks the server to send the confirmation. Safe to call repeatedly: it is sent at most once. */
+export async function requestConfirmationEmail(
+  client: SupabaseClient,
+  orderId: string,
+): Promise<EmailRequestStatus> {
+  const result = await invoke(client, "send-order-confirmation", {
+    order_id: orderId,
+  });
+  return asEmailStatus(result["status"]);
+}
+
+export type OrderSummaryRow = {
+  id: string;
+  order_number: string;
+  status: "placed" | "shipped";
+  placed_at: string;
+  total_lyd: number;
+  item_count: number;
+};
+
+export async function listMyOrders(client: SupabaseClient, userId: string) {
+  const { data, error } = await client
+    .from("orders")
+    .select("id, order_number, status, placed_at, total_lyd, item_count")
+    .eq("customer_id", userId)
+    .order("placed_at", { ascending: false })
+    .limit(50);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    ...row,
+    total_lyd: Number(row.total_lyd),
+  })) as OrderSummaryRow[];
+}
+
+// ------------------------------------------------------------------ admin
+
+/** UX hint only: whether the signed-in user has an active admin row. The server re-checks. */
+export async function fetchIsAdmin(client: SupabaseClient, userId: string) {
+  const { data, error } = await client
+    .from("staff_members")
+    .select("role, is_active")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return !!data && data.is_active === true && data.role === "admin";
+}
+
+export type AdminOrderRow = OrderSummaryRow & {
+  contact_name: string;
+  company: string | null;
+  delivery_city: string;
+};
+
+export async function listAllOrders(
+  client: SupabaseClient,
+): Promise<AdminOrderRow[]> {
+  const { data, error } = await client
+    .from("orders")
+    .select(
+      "id, order_number, status, placed_at, total_lyd, item_count, contact_name, company, delivery_city",
+    )
+    .order("placed_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    ...row,
+    total_lyd: Number(row.total_lyd),
+  })) as AdminOrderRow[];
+}
+
+export type AdminOrderDetail = AdminOrderRow & {
+  customer_id: string;
+  contact_email: string;
+  contact_phone: string;
+  delivery_address: string;
+  notes: string | null;
+  locale: "en" | "ar";
+  subtotal_lyd: number;
+  shipped_at: string | null;
+  shipping_carrier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
+  items: {
+    line_no: number;
+    sku: string;
+    product_name_en: string;
+    product_name_ar: string;
+    unit_price_lyd: number;
+    quantity: number;
+    line_total_lyd: number;
+  }[];
+  emails: {
+    kind: "confirmation" | "shipped";
+    status: string;
+    recipient: string;
+    attempts: number;
+    last_error: string | null;
+    sent_at: string | null;
+  }[];
+};
+
+export async function getOrderDetail(
+  client: SupabaseClient,
+  id: string,
+): Promise<AdminOrderDetail | null> {
+  const { data, error } = await client
+    .from("orders")
+    .select(
+      "id, order_number, status, placed_at, total_lyd, subtotal_lyd, item_count, customer_id, contact_name, contact_email, contact_phone, company, delivery_city, delivery_address, notes, locale, shipped_at, shipping_carrier, tracking_number, tracking_url, items:order_items(line_no, sku, product_name_en, product_name_ar, unit_price_lyd, quantity, line_total_lyd), emails:order_emails(kind, status, recipient, attempts, last_error, sent_at)",
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as unknown as AdminOrderDetail;
+  return {
+    ...row,
+    total_lyd: Number(row.total_lyd),
+    subtotal_lyd: Number(row.subtotal_lyd),
+    items: [...row.items]
+      .sort((a, b) => a.line_no - b.line_no)
+      .map((i) => ({
+        ...i,
+        unit_price_lyd: Number(i.unit_price_lyd),
+        line_total_lyd: Number(i.line_total_lyd),
+      })),
+  };
+}
+
+export type ShipResult = {
+  status: string;
+  changed?: boolean;
+  email?: EmailRequestStatus;
+};
+
+/** Marks an order shipped (admin only, enforced in the database) and sends the notice once. */
+export async function shipOrder(
+  client: SupabaseClient,
+  input: {
+    orderId: string;
+    carrier: string;
+    trackingNumber: string;
+    trackingUrl: string;
+  },
+): Promise<ShipResult> {
+  const result = await invoke(client, "ship-order", {
+    order_id: input.orderId,
+    dispatched: true,
+    carrier: input.carrier,
+    tracking_number: input.trackingNumber,
+    tracking_url: input.trackingUrl,
+  });
+  return {
+    status: typeof result["status"] === "string" ? result["status"] : "error",
+    ...(typeof result["changed"] === "boolean"
+      ? { changed: result["changed"] }
+      : {}),
+    ...(result["email"] !== undefined
+      ? { email: asEmailStatus(result["email"]) }
+      : {}),
+  };
+}

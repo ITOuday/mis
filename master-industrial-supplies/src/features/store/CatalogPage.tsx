@@ -1,0 +1,227 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { catalogService, type CatalogQuery } from "./catalog";
+import { useStore } from "./state";
+import { T } from "./translations";
+import { StoreShell, ProductCard, Empty, input, useText } from "./ui";
+
+export function parseCatalogSearch(
+  search: Record<string, unknown>,
+): CatalogQuery {
+  const category =
+    (typeof search["category"] === "string" &&
+      search["category"].trim() !== "") ||
+    typeof search["category"] === "number"
+      ? Number(search["category"])
+      : NaN;
+  const subcategory =
+    (typeof search["subcategory"] === "string" &&
+      search["subcategory"].trim() !== "") ||
+    typeof search["subcategory"] === "number"
+      ? Number(search["subcategory"])
+      : NaN;
+  return {
+    ...(typeof search["q"] === "string"
+      ? { q: search["q"].slice(0, 200) }
+      : {}),
+    ...(Number.isInteger(category) && category >= 0 && category < 8
+      ? { category }
+      : {}),
+    ...(Number.isInteger(category) &&
+    category >= 0 &&
+    category < 8 &&
+    Number.isInteger(subcategory) &&
+    subcategory >= 0 &&
+    subcategory < 4
+      ? { subcategory }
+      : {}),
+    ...(search["sort"] === "price-asc" || search["sort"] === "price-desc"
+      ? { sort: search["sort"] }
+      : {}),
+    ...(search["inStock"] === true || search["inStock"] === "true"
+      ? { inStock: true }
+      : {}),
+  };
+}
+export function CatalogPage({
+  query,
+  search = false,
+}: {
+  query: CatalogQuery;
+  search?: boolean;
+}) {
+  const { lang } = useStore();
+  const text = useText();
+  const [page, setPage] = useState(1);
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ["catalog", query],
+    queryFn: () => catalogService.list(query),
+  });
+  const title = search
+    ? text("Search results", "نتائج البحث")
+    : query.category === undefined
+      ? text("All products", "كل المنتجات")
+      : T[lang].catList[query.category]!;
+  const subcategory =
+    query.category !== undefined && query.subcategory !== undefined
+      ? T[lang].subcategories[query.category]?.[query.subcategory]
+      : undefined;
+  return (
+    <StoreShell title={subcategory ?? title} trail={title}>
+      <div className="grid gap-8 lg:grid-cols-[240px_1fr]">
+        <aside>
+          <form
+            action={search ? "/search" : "/shop"}
+            className="space-y-5 border bg-card p-5"
+          >
+            <h2 className="font-display text-xl font-bold">
+              {text("Refine products", "تصفية المنتجات")}
+            </h2>
+            <label className="block space-y-2 text-sm">
+              <span>{text("Search", "بحث")}</span>
+              <input className={input} name="q" defaultValue={query.q ?? ""} />
+            </label>
+            <label className="block space-y-2 text-sm">
+              <span>{text("Department", "القسم")}</span>
+              <select
+                name="category"
+                defaultValue={query.category ?? ""}
+                className={input}
+                onChange={(e) => {
+                  const sub =
+                    e.currentTarget.form?.elements.namedItem("subcategory");
+                  if (sub instanceof HTMLSelectElement) sub.value = "";
+                  e.currentTarget.form?.requestSubmit();
+                }}
+              >
+                <option value="">
+                  {text("All departments", "كل الأقسام")}
+                </option>
+                {T[lang].catList.map((n, i) => (
+                  <option key={n} value={i}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {query.category !== undefined && (
+              <label className="block space-y-2 text-sm">
+                <span>{text("Subcategory", "القسم الفرعي")}</span>
+                <select
+                  className={input}
+                  name="subcategory"
+                  defaultValue={query.subcategory ?? ""}
+                >
+                  <option value="">
+                    {text("All subcategories", "كل الأقسام الفرعية")}
+                  </option>
+                  {T[lang].subcategories[query.category]?.map((n, i) => (
+                    <option key={n} value={i}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="block space-y-2 text-sm">
+              <span>{text("Sort by", "ترتيب حسب")}</span>
+              <select
+                className={input}
+                name="sort"
+                defaultValue={query.sort ?? ""}
+              >
+                <option value="">{text("Featured", "منتجات مختارة")}</option>
+                <option value="price-asc">
+                  {text("Price: low to high", "السعر: من الأقل للأعلى")}
+                </option>
+                <option value="price-desc">
+                  {text("Price: high to low", "السعر: من الأعلى للأقل")}
+                </option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="inStock"
+                value="true"
+                defaultChecked={query.inStock}
+              />
+              {text("In stock only", "المتوفر فقط")}
+            </label>
+            <button className="w-full bg-primary px-4 py-3 text-sm font-bold text-primary-foreground">
+              {text("Apply filters", "تطبيق التصفية")}
+            </button>
+            <a
+              className="block text-center text-sm underline"
+              href={search ? "/search" : "/shop"}
+            >
+              {text("Clear filters", "مسح التصفية")}
+            </a>
+          </form>
+        </aside>
+        <div>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {data?.length ?? "…"} {text("products", "منتج")}
+              {query.q && <> · “{query.q}”</>}
+            </p>
+            <span className="border-s-2 border-primary ps-3 text-xs uppercase tracking-widest">
+              {text("Built for the job", "مجهزة للعمل")}
+            </span>
+          </div>
+          {isPending ? (
+            <p role="status" className="p-10">
+              {text("Loading products…", "جارٍ تحميل المنتجات…")}
+            </p>
+          ) : isError ? (
+            <div role="alert">
+              <p>{text("Couldn't load products.", "تعذر تحميل المنتجات.")}</p>
+              <button className="underline" onClick={() => refetch()}>
+                {text("Try again", "حاول مجدداً")}
+              </button>
+            </div>
+          ) : !data?.length ? (
+            <Empty
+              title={text("No products found", "لم يتم العثور على منتجات")}
+              description={text(
+                "Try another search or remove a filter.",
+                "جرّب بحثاً آخر أو احذف أحد الفلاتر.",
+              )}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {data.slice((page - 1) * 9, page * 9).map((p) => (
+                  <ProductCard key={p.id} product={p} />
+                ))}
+              </div>
+              {data.length > 9 && (
+                <nav
+                  aria-label={text("Pagination", "الصفحات")}
+                  className="mt-8 flex justify-center gap-2"
+                >
+                  {Array.from(
+                    { length: Math.ceil(data.length / 9) },
+                    (_, i) => (
+                      <button
+                        key={i}
+                        aria-current={page === i + 1 ? "page" : undefined}
+                        onClick={() => {
+                          setPage(i + 1);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className={`border px-4 py-2 ${page === i + 1 ? "bg-secondary text-secondary-foreground" : "bg-card"}`}
+                      >
+                        {i + 1}
+                      </button>
+                    ),
+                  )}
+                </nav>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </StoreShell>
+  );
+}

@@ -311,7 +311,7 @@ Setup still needed by the owner:
    Never put a user ID in the repository. To revoke an admin:
    `update public.staff_members set is_active = false, revoked_at = now() where user_id = ...`.
 
-## P2 staff catalog management (2026-12-15, local only: NOT yet applied to hosted)
+## P2 staff catalog management (applied to hosted on 2026-12-15)
 
 Branch: `claude/youthful-hamilton-5bzk0r`, based on `main` at dd47b83.
 
@@ -379,11 +379,35 @@ no storage policies; Storage tables are owned by `supabase_storage_admin`, and `
 insert buckets; direct storage DELETEs need `storage.allow_delete_query`; the one product's
 specs satisfy the new check; the one `adjustment` ledger row has a note.
 
-Still needed (requires the owner's approval):
+Hosted rollout (2026-12-15, approved by the owner):
 
-1. Dry-run the migration plus each pgTAP suite against hosted in a batch that always aborts.
-2. Apply the migration and record version `20261215230000`.
-3. Optional: a TEST ONLY catalog-manager account for a live UI check (ask first).
+- Dry run: the migration and each pgTAP suite ran in batches that always abort with a final
+  RAISE, so nothing persisted. `admin_catalog` passed 93/93.
+- Two existing suites have failures on hosted with or without this migration, so they are not
+  regressions. They come from the recorded test data:
+  - `catalog_foundation`: 51/53. Test 6 expects an empty catalog, and test 39 expects 2
+    products where the archived TEST product makes 3.
+  - `orders_checkout` aborts on a scalar subquery over all orders, because order MIS-000003
+    exists. It passes 93/93 locally.
+  - Making those suites independent of hosted data is a follow-up.
+- Applied in one committed transaction. `schema_migrations` records version `20261215230000`,
+  name `admin_catalog_management`.
+- Verified after applying:
+  - the bucket is private, 5 MB, JPEG/PNG/WebP;
+  - the 4 storage policies exist;
+  - `SECURITY DEFINER` functions are exactly `sync_variant_stock_status`, `place_order`,
+    `mark_order_shipped` and `adjust_stock`;
+  - anon can execute 0 app functions; nobody can write inventory or the ledger directly;
+    there are no DELETE grants on products, variants or brands;
+  - row counts are unchanged and pgTAP was not left installed;
+  - `admin_catalog` 93/93 and `catalog_foundation` 51/53 (same two) against the live schema.
+- The test suites advanced `order_number_seq`, so some order numbers were skipped.
+
+Still open:
+
+- No live UI check yet. Use the admin account, or create a TEST ONLY catalog-manager
+  account (ask the owner first).
+- The storefront does not display images yet; that needs signed URLs.
 
 ## Not implemented yet
 

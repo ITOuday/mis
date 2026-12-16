@@ -116,10 +116,9 @@ npx.cmd supabase config diff --remote=qjheeyqrabmqpbhtovft
   page loaded with the corrected configuration.
 - Email confirmation is enabled. Hosted Auth uses Resend SMTP. The configured
   SMTP host is `smtp.resend.com`, port `465`, username `resend`, and test sender
-  `no-reply@resend.dev`. The Resend API key is stored only in Supabase's SMTP
-  settings; it is not in this project. The sender is in Resend test mode, so
-  production delivery may require verifying a sender domain and changing the
-  sender address.
+  `no-reply@resend.dev` (until 2026-12-16; now `no-reply@masteris.ly`, see
+  "Domain, DNS and email (masteris.ly)"). The Resend API key is stored only in
+  Supabase's SMTP settings; it is not in this project.
 
 ### Auth callback URLs
 
@@ -747,6 +746,51 @@ folder from Supabase Dashboard → Storage → product-images (it held only BESS
   (`test-only-do-not-purchase`, 1 LYD) was re-published with stock 1 for preview testing:
   archive it (or set stock to 0) before launch.
 
+## Domain, DNS and email (masteris.ly) (2026-12-16)
+
+- **Registrar:** reg.ly (Libya). reg.ly has no DNS record editor, only nameservers. The
+  nameservers were changed to `ns1.vercel-dns.com` / `ns2.vercel-dns.com`, so **all DNS
+  records are managed in Vercel** (team `itouday` → Domains → masteris.ly → DNS Records).
+  The owner enabled Vercel DNS for the domain in the dashboard (the API refused records
+  until then). Advice given: turn on Registrar Lock at reg.ly; leave DNSSEC off.
+- **Vercel project domains:** `masteris.ly` (main) and `www.masteris.ly` (308 redirect to
+  masteris.ly) on project `master-industrial-supplies`. Production builds are still skipped
+  by the Ignored Build Step, so the domain shows a Vercel "not found" page until launch.
+  SSL certificates are issued and renewed automatically by Vercel. The team is on the
+  **Hobby** plan (non-commercial): upgrade to Pro before launch.
+- **Mailboxes: Zoho Mail Lite** (1 user, 10 GB, about $12/year, renews 2027-12-16).
+  Mailbox `it@masteris.ly` is the Zoho super admin. Free aliases on it: `contact@`,
+  `info@`, `sales@`, `orders@`. Outlook/IMAP needs "Accès IMAP" enabled in Zoho settings
+  (`imap.zoho.com:993`, `smtp.zoho.com:465`, SSL; `.eu` hosts if the account is on zoho.eu).
+- **Website email: Resend**, domain `masteris.ly` (region eu-west-1), status **verified**.
+  Return-path/bounce subdomain is `send.masteris.ly`, so it does not clash with Zoho's MX.
+- **Supabase (production) changes, approved by the owner:**
+  - Edge Function secrets: `ORDER_EMAIL_FROM` = `Master Industrial Supplies <orders@masteris.ly>`,
+    `ORDER_EMAIL_REPLY_TO` = `contact@masteris.ly`, `PUBLIC_SITE_URL` = `https://masteris.ly`.
+  - Auth SMTP sender: `no-reply@masteris.ly`, name "Master Industrial Supplies" (host,
+    port, user and key unchanged).
+  - Test send from `orders@masteris.ly` to `delivered@resend.dev` was **delivered**.
+- **DNS records in Vercel** (besides Vercel's automatic CAA/ALIAS records):
+
+  | Name | Type | Value | Purpose |
+  |---|---|---|---|
+  | `@` | MX 10 / 20 / 50 | `mx.zoho.com` / `mx2.zoho.com` / `mx3.zoho.com` | Zoho incoming mail |
+  | `@` | TXT | `v=spf1 include:zohomail.com ~all` | Zoho SPF |
+  | `@` | TXT | `zoho-verification=zb23820419.zmverify.zoho.com` | Zoho ownership |
+  | `zmail._domainkey` | TXT | `v=DKIM1; k=rsa; p=...` (Zoho key) | Zoho DKIM |
+  | `resend._domainkey` | TXT | `p=...` (Resend key) | Resend DKIM |
+  | `send` | MX 10 | `feedback-smtp.eu-west-1.amazonses.com` | Resend bounces |
+  | `send` | TXT | `v=spf1 include:amazonses.com ~all` | Resend SPF |
+  | `rsend` | CNAME | `send.forge.rmta.net` | Resend |
+  | `_dmarc` | TXT | `v=DMARC1; p=none; rua=mailto:it@masteris.ly` | DMARC, monitor only |
+
+- Do not add a second SPF TXT record on `@`; if another sender is added later, merge it
+  into the existing one.
+- **Launch checklist (not done):** owner's go-ahead; real catalog imported and TEST
+  products archived; Vercel Pro; consider Supabase Pro; Production env vars; remove the
+  Ignored Build Step; first production deploy; test signup, password reset and an order
+  email on https://masteris.ly. Later, DMARC can move from `p=none` to `p=quarantine`.
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery
@@ -757,8 +801,9 @@ folder from Supabase Dashboard → Storage → product-images (it held only BESS
 - Survey results report for admins (answers are stored in
   `public.order_surveys`; admins can read them via the API or SQL editor).
 - Supabase Realtime. Storefront display of product images (signed URLs).
-- Production hosting: Vercel previews work (see "Vercel preview hosting"); production
-  deployment, custom domain, Production env vars and `PUBLIC_SITE_URL` are not set up.
+- Production hosting: Vercel previews work (see "Vercel preview hosting"). The domain
+  masteris.ly is attached and `PUBLIC_SITE_URL` is set (see "Domain, DNS and email"), but
+  production builds and Production env vars are intentionally not set up yet.
 
 ## Validation history
 

@@ -15,6 +15,7 @@ import {
   availabilityLabel,
   useText,
 } from "./ui";
+import { QuoteButton } from "@/features/quotes/QuoteButton";
 import { brandHref } from "./brands";
 import type { Product } from "./catalog";
 
@@ -188,11 +189,17 @@ export function ProductPage({ id }: { id: string }) {
               <ShoppingCart size={18} />
               {text("Add to cart", "أضف للسلة")}
             </button>
-            {onRequest ? (
-              <a className={button} href="/quote">
-                {text("Request a quote", "اطلب عرض سعر")}
-              </a>
-            ) : (
+            <QuoteButton
+              product={p}
+              className={
+                available
+                  ? "self-center px-2 text-sm font-semibold underline"
+                  : button
+              }
+            >
+              {text("Add to quote request", "أضف إلى طلب عرض السعر")}
+            </QuoteButton>
+            {available && (
               <a className="self-center px-2 text-sm underline" href="/cart">
                 {text("View cart", "عرض السلة")}
               </a>

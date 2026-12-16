@@ -5,8 +5,14 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import type { User } from "@supabase/supabase-js";
 import { AuthContext, type AuthContextValue } from "@/features/auth/context";
 import type { QuoteSubmitter } from "@/features/quotes/QuotePage";
+import {
+  parseQuoteList,
+  resetQuoteListCache,
+  QUOTE_LIST_KEY,
+} from "@/features/quotes/quoteList";
+import { products } from "@/features/store/catalog";
 import { StoreProvider } from "@/features/store/state";
-import { SiteHeader } from "@/features/store/ui";
+import { ProductCard, SiteHeader } from "@/features/store/ui";
 import { QuotePage, InformationPage } from "@/features/company/SupportPages";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -191,6 +197,75 @@ describe("Quote requests", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "can't be sent right now",
     );
+  });
+});
+describe("Quotation cart", () => {
+  afterEach(() => resetQuoteListCache());
+
+  it("adds an out-of-stock product from its card with the Quote button", async () => {
+    const degreaser = products.find((p) => p.id === "degreaser")!;
+    await render(<ProductCard product={degreaser} />);
+    const quote =
+      container.querySelector<HTMLAnchorElement>('a[href="/quote"]');
+    expect(quote?.textContent).toBe("Quote");
+    quote!.addEventListener("click", (e) => e.preventDefault());
+    await act(async () => quote!.click());
+    expect(
+      parseQuoteList(localStorage.getItem(QUOTE_LIST_KEY)).map((l) => l.sku),
+    ).toEqual(["MIS-0014"]);
+  });
+
+  it("lists the products, sends them without typed requirements, then empties the list", async () => {
+    localStorage.setItem(
+      QUOTE_LIST_KEY,
+      JSON.stringify([
+        {
+          productId: "degreaser",
+          sku: "MIS-0014",
+          name: { en: "Industrial degreaser 5 L", ar: "مزيل شحوم صناعي 5 لتر" },
+          quantity: 1,
+        },
+        {
+          productId: "grease",
+          sku: "MIS-0013",
+          name: {
+            en: "Multi-purpose grease 1 kg",
+            ar: "شحم متعدد الأغراض 1 كغ",
+          },
+          quantity: 4,
+        },
+      ]),
+    );
+    const submit = vi.fn<QuoteSubmitter>(async () => ({
+      ok: true as const,
+      reference: "Q-000099",
+    }));
+    await render(withAuth(<QuotePage submit={submit} />));
+    expect(container.textContent).toContain("Products in your request (2)");
+    const form = container.querySelector<HTMLFormElement>(
+      'form[aria-label="Quote request form"]',
+    )!;
+    fill(form, "quote-qty-MIS-0014", "12");
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[aria-label="Remove Multi-purpose grease 1 kg"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    fill(form, "name", "TEST ONLY Buyer");
+    fill(form, "email", "delivered@resend.dev");
+    fill(form, "city", "Tripoli");
+    expect(form.checkValidity()).toBe(true);
+    await submit_(form);
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      requirements: "Quote requested for the products listed.",
+      items: [
+        { sku: "MIS-0014", name: "Industrial degreaser 5 L", quantity: 12 },
+      ],
+    });
+    expect(container.textContent).toContain("Q-000099");
+    expect(parseQuoteList(localStorage.getItem(QUOTE_LIST_KEY))).toEqual([]);
   });
 });
 describe("Help pages and shared navigation", () => {

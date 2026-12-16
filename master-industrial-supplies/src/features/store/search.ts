@@ -39,6 +39,7 @@ function haystack(p: Product) {
     p.name.en,
     p.name.ar,
     p.sku,
+    ...p.references.map((r) => r.sku),
     p.brand,
     p.brandSlug ?? "",
     p.brandParentSlug ?? "",
@@ -66,9 +67,14 @@ export function score(p: Product, query: string) {
   const tokens = tokenize(query);
   if (!q) return 0;
   const names = [normalize(p.name.en), normalize(p.name.ar)];
-  const sku = normalize(p.sku);
+  const compact = q.replace(/ /g, "");
   let s = 0;
-  if (sku === q || sku.replace(/ /g, "") === q.replace(/ /g, "")) s += 200;
+  if (
+    [p.sku, ...p.references.map((r) => r.sku)].some(
+      (ref) => normalize(ref).replace(/ /g, "") === compact,
+    )
+  )
+    s += 200;
   if (names.some((n) => n.startsWith(q))) s += 100;
   else if (names.some((n) => n.includes(q))) s += 60;
   for (const t of tokens) {

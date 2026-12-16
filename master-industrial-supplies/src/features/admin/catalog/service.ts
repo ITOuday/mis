@@ -94,6 +94,8 @@ export type ProductListRow = {
   default_price: string | null;
   on_hand: number | null;
   updated_at: string;
+  /** Number of product photos (not variant photos). */
+  image_count?: number;
 };
 export type StockResult = {
   on_hand: number;
@@ -374,7 +376,7 @@ export function supabaseCatalogAdminApi(
       let query = client
         .from("products")
         .select(
-          "id, slug, name_en, name_ar, status, category_id, updated_at, brand:brands(name), variants:product_variants(sku, price_lyd, is_default, inventory:inventory_levels(on_hand))",
+          "id, slug, name_en, name_ar, status, category_id, updated_at, brand:brands(name), variants:product_variants(sku, price_lyd, is_default, inventory:inventory_levels(on_hand)), media:product_media(kind, variant_id)",
         )
         .order("updated_at", { ascending: false })
         .limit(1000);
@@ -401,6 +403,12 @@ export function supabaseCatalogAdminApi(
           category_id: str(row["category_id"]),
           updated_at: str(row["updated_at"]),
           brand: one(row["brand"] as { name: string } | null)?.name ?? null,
+          image_count: (
+            (row["media"] ?? []) as Array<{
+              kind: string;
+              variant_id: string | null;
+            }>
+          ).filter((m) => m.kind === "image" && m.variant_id === null).length,
           skus: variants.map((v) => v.sku),
           default_sku: def?.sku ?? null,
           default_price: def ? formatPriceInput(def.price_lyd) : null,

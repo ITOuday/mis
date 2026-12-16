@@ -705,6 +705,31 @@ only).
   `ORDER_EMAIL_REPLY_TO`). While the sender is Resend's sandbox, emails reach only the Resend
   account owner and Resend test addresses.
 
+## Catalog import tools (2026-12-16, branch `claude/catalog-import-tools`)
+
+Reusable code from the BESSEY demo, without its data:
+
+- Placeholder prices: a price ≤ 0.100 LYD means "Price on request" (`isPriceOnRequest` in
+  `src/features/store/catalog.ts`). Cards and product pages show a Quote button (adds the product
+  to the quotation cart) instead of the price; such products cannot be added to the cart.
+  The database does not enforce this: `place_order` would accept a 0.100 price if stock were
+  added, so set real prices before adding stock.
+- Product pages list every public reference (variant SKU); search matches any reference. The
+  storefront catalog query reads up to 2000 products.
+- Admin: Catalog → "Upload photos by reference" (`BulkImages.tsx`, `matchImageFile`): files are
+  matched to products by URL ending or SKU (`TG-2K.jpg` → `…-tg-2k`; a `-2`/`_2` suffix adds an
+  extra photo), previewed, products that already have photos are skipped, uploads go one by one
+  through the normal image upload.
+
+BESSEY demo (not official): 241 BESSEY products with 870 references were imported to hosted on
+2026-12-15 to show the owner's boss how products are added (branch `claude/bessey-import`, never
+merged; converter scripts in `data/imports/bessey/` on that branch). They were **deleted from
+hosted on 2026-12-16** at the owner's request (products, variants, inventory rows and photo
+records, in one guarded transaction after a rolled-back dry run; no orders, quotes or stock
+history referenced them; the BESSEY brand was kept). The 240 photo files (46 MB) are still in
+the `product-images` bucket, unreferenced and not readable by visitors: delete the `products`
+folder from Supabase Dashboard → Storage → product-images (it held only BESSEY photos).
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory

@@ -114,6 +114,13 @@ export function mapProductRow(
     brandParentSlug: p.brand?.parent_id
       ? (brandSlugs.get(p.brand.parent_id) ?? null)
       : null,
+    references: [variant, ...variants.filter((v) => v !== variant)].map(
+      (v) => ({
+        sku: v.sku,
+        price: v.price_lyd,
+        availability: v.stock_status,
+      }),
+    ),
     images: imagePaths(row).flatMap((path) => {
       const url = imageUrls.get(path);
       const media = p.media.find((m) => m.object_path === path);
@@ -177,7 +184,7 @@ export function createSupabaseCatalog(
           .select(productSelect)
           .eq("is_public", true)
           .order("name_en")
-          .limit(500),
+          .limit(2000),
         brandSlugs(),
       ]);
       if (result.error) throw new Error(result.error.message);

@@ -319,3 +319,45 @@ export function logoObjectPath(brandId: string, type: LogoType, id: string) {
     throw new Error("invalid id");
   return `brands/${brandId}/${id}.${LOGO_EXTENSION[type]}`;
 }
+
+// ------------------------------------------------------------------ bulk images by reference
+
+export type ImageMatch =
+  | { kind: "match"; productId: string; extra: boolean }
+  | { kind: "none" }
+  | { kind: "ambiguous"; productIds: string[] };
+
+/**
+ * Finds the product a photo belongs to from its file name, which suppliers name after the
+ * product reference: "TG-2K.jpg" matches the product whose URL ends in "tg-2k" (e.g.
+ * "bessey-tg-2k") or that has a variant with SKU "TG-2K". "TG-2K-2.jpg" or "TG-2K_2.jpg"
+ * adds a further photo to the same product when the full name matches nothing.
+ */
+export function matchImageFile(
+  fileName: string,
+  products: ReadonlyArray<{ id: string; slug: string; skus: string[] }>,
+): ImageMatch {
+  const stem = fileName.replace(/\.[^.]+$/, "").trim();
+  const find = (name: string) => {
+    const slug = slugify(name);
+    const sku = normalizeSku(name);
+    const bySku = products.filter((p) => p.skus.includes(sku));
+    if (bySku.length === 1) return bySku;
+    const bySlug = slug
+      ? products.filter((p) => p.slug === slug || p.slug.endsWith(`-${slug}`))
+      : [];
+    const ids = new Set([...bySku, ...bySlug].map((p) => p.id));
+    return products.filter((p) => ids.has(p.id));
+  };
+  let found = find(stem);
+  let extra = false;
+  const numbered = /^(.+?)[-_ ](\d{1,2})$/.exec(stem);
+  if (!found.length && numbered) {
+    found = find(numbered[1]!);
+    extra = found.length > 0;
+  }
+  if (found.length === 1)
+    return { kind: "match", productId: found[0]!.id, extra };
+  if (!found.length) return { kind: "none" };
+  return { kind: "ambiguous", productIds: found.map((p) => p.id) };
+}

@@ -3,6 +3,7 @@ import { CheckCircle2, ClipboardList } from "lucide-react";
 import { useAuth } from "@/features/auth/useAuth";
 import { useCartProducts } from "@/features/store/CartPage";
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
+import { RequirementsField } from "./RequirementsField";
 import {
   submitQuote,
   type QuoteInput,
@@ -279,23 +280,7 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
                   ),
                 )}
               </div>
-              <label className="block space-y-2 text-sm">
-                <span>
-                  {text("Product requirements", "متطلبات المنتجات")} *
-                </span>
-                <textarea
-                  name="requirements"
-                  className={input}
-                  rows={7}
-                  minLength={10}
-                  maxLength={6000}
-                  required
-                  placeholder={text(
-                    "List product references, quantities, sizes and specifications…",
-                    "أضف مراجع المنتجات والكميات والمقاسات والمواصفات…",
-                  )}
-                />
-              </label>
+              <RequirementsField />
               {ready && !isPending && cartItems.length > 0 && (
                 <fieldset className="space-y-2 border p-4 text-sm">
                   <label className="flex items-center gap-2 font-semibold">

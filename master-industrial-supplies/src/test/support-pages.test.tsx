@@ -53,9 +53,18 @@ async function submit_(form: HTMLFormElement) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
 }
+/** Sets a field the way typing does, so React state (controlled fields) follows. */
 function fill(form: HTMLFormElement, name: string, value: string) {
-  const field = form.elements.namedItem(name) as HTMLInputElement;
-  field.value = value;
+  const field = form.elements.namedItem(name) as
+    HTMLInputElement | HTMLTextAreaElement;
+  const proto =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  act(() => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 function withAuth(node: ReactNode, user: User | null = null) {
   const value: AuthContextValue = {

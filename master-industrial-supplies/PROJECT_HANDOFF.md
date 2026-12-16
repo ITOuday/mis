@@ -758,9 +758,14 @@ folder from Supabase Dashboard → Storage → product-images (it held only BESS
   by the Ignored Build Step, so the domain shows a Vercel "not found" page until launch.
   SSL certificates are issued and renewed automatically by Vercel. The team is on the
   **Hobby** plan (non-commercial): upgrade to Pro before launch.
-- **Mailboxes: Zoho Mail Lite** (1 user, 10 GB, about $12/year, renews 2027-12-16).
-  Mailbox `it@masteris.ly` is the Zoho super admin. Free aliases on it: `contact@`,
-  `info@`, `sales@`, `orders@`. Outlook/IMAP needs "Accès IMAP" enabled in Zoho settings
+- **Mailboxes: Zoho Mail Lite** (2 users, 10 GB each, about $12/user/year, renews 2027-12-16).
+  - `it@masteris.ly`: Zoho super admin (keep private). Free aliases on it: `info@`,
+    `sales@`, `orders@`.
+  - `contact@masteris.ly`: its own user (role Membre), so it can be given to staff. It is
+    the reply-to of the website's order emails (`ORDER_EMAIL_REPLY_TO`).
+  - To give staff an address: add a user licence, remove the alias from `it@` in the admin
+    console (Utilisateurs → user → Alias d'e-mail), then create the user right away.
+  Outlook/IMAP needs "Accès IMAP" enabled in Zoho settings
   (paid plan servers: `imappro.zoho.com:993` SSL, `smtppro.zoho.com:465` SSL or 587 TLS;
   username is the full address).
 - **Website email: Resend**, domain `masteris.ly` (region eu-west-1), status **verified**.

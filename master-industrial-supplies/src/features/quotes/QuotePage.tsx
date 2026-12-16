@@ -3,6 +3,9 @@ import { CheckCircle2, ClipboardList } from "lucide-react";
 import { useAuth } from "@/features/auth/useAuth";
 import { useCartProducts } from "@/features/store/CartPage";
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
+import { RequirementsField } from "./RequirementsField";
+import { QuoteListEditor } from "./QuoteListEditor";
+import { clearQuoteList, useQuoteList } from "./quoteList";
 import {
   submitQuote,
   type QuoteInput,
@@ -44,6 +47,7 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
     email: string;
   } | null>(null);
   const [includeCart, setIncludeCart] = useState(true);
+  const quoteLines = useQuoteList();
 
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
   const prefill = {
@@ -66,16 +70,34 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
       string
     >;
     const value = (k: string) => (data[k] ?? "").trim();
+    // Products from the quotation cart first, then the shopping cart (if included); one line
+    // per reference.
+    const listed = [
+      ...quoteLines.map((l) => ({
+        sku: l.sku,
+        name: l.name[lang],
+        quantity: l.quantity,
+      })),
+      ...(includeCart ? cartItems : []),
+    ].filter((item, i, all) => all.findIndex((x) => x.sku === item.sku) === i);
+    const requirements =
+      value("requirements") ||
+      (listed.length
+        ? text(
+            "Quote requested for the products listed.",
+            "طلب عرض سعر للمنتجات المدرجة.",
+          )
+        : "");
     if (
       !value("name") ||
       !value("email") ||
       !value("city") ||
-      value("requirements").length < 10
+      requirements.length < 10
     ) {
       setError(
         text(
-          "Please fill in your name, email, city and at least 10 characters of requirements.",
-          "يرجى إدخال الاسم والبريد الإلكتروني والمدينة ومتطلبات لا تقل عن 10 أحرف.",
+          "Please fill in your name, email and city, and add products or describe what you need (at least 10 characters).",
+          "يرجى إدخال الاسم والبريد الإلكتروني والمدينة، وإضافة منتجات أو وصف ما تحتاجه (10 أحرف على الأقل).",
         ),
       );
       return;
@@ -103,16 +125,19 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
         phone: value("phone"),
         company: value("company"),
         city: value("city"),
-        requirements: data["requirements"] ?? "",
+        requirements: value("requirements")
+          ? (data["requirements"] ?? "")
+          : requirements,
         timeline: value("timeline"),
         locale: lang,
-        items: includeCart ? cartItems : [],
+        items: listed.slice(0, 100),
       },
       key.current,
     );
     setBusy(false);
     if (result.ok) {
       setSent({ reference: result.reference, email: value("email") });
+      clearQuoteList();
       return;
     }
     if (result.error === "rate_limited")
@@ -279,23 +304,8 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
                   ),
                 )}
               </div>
-              <label className="block space-y-2 text-sm">
-                <span>
-                  {text("Product requirements", "متطلبات المنتجات")} *
-                </span>
-                <textarea
-                  name="requirements"
-                  className={input}
-                  rows={7}
-                  minLength={10}
-                  maxLength={6000}
-                  required
-                  placeholder={text(
-                    "List product references, quantities, sizes and specifications…",
-                    "أضف مراجع المنتجات والكميات والمقاسات والمواصفات…",
-                  )}
-                />
-              </label>
+              <RequirementsField required={!quoteLines.length} />
+              <QuoteListEditor lines={quoteLines} />
               {ready && !isPending && cartItems.length > 0 && (
                 <fieldset className="space-y-2 border p-4 text-sm">
                   <label className="flex items-center gap-2 font-semibold">

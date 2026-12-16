@@ -13,7 +13,12 @@ import {
 import type { ReactNode } from "react";
 import { useStore } from "./state";
 import { T } from "./translations";
-import { catalogSource, isAvailable, type Product } from "./catalog";
+import {
+  catalogSource,
+  isAvailable,
+  isPriceOnRequest,
+  type Product,
+} from "./catalog";
 import { button, input, panel, icons } from "./styles";
 import { SearchBox } from "./SearchBox";
 import { QuoteButton } from "@/features/quotes/QuoteButton";
@@ -315,6 +320,8 @@ export function availabilityLabel(
   p: Product,
   text: (en: string, ar: string) => string,
 ) {
+  if (isPriceOnRequest(p))
+    return text("Available on request", "متوفر عند الطلب");
   if (p.availability === "out_of_stock")
     return text("Out of stock", "غير متوفر");
   if (p.availability === "low_stock") return text("Low stock", "كمية محدودة");
@@ -362,31 +369,48 @@ export function ProductCard({ product: p }: { product: Product }) {
           {p.name[lang]}
         </a>
         <span
-          className={`mt-3 text-xs ${isAvailable(p) ? "text-muted-foreground" : "text-destructive"}`}
+          className={`mt-3 text-xs ${isAvailable(p) || isPriceOnRequest(p) ? "text-muted-foreground" : "text-destructive"}`}
         >
           {availabilityLabel(p, text)}
         </span>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-          <span className="text-2xl">
-            <Money value={p.price} />
-          </span>
-          {isAvailable(p) ? (
-            <button
-              onClick={() => add(p, p.minQuantity)}
-              className={button}
-              aria-label={`${text("Add to cart", "أضف للسلة")}: ${p.name[lang]}`}
-            >
-              <ShoppingCart size={16} />
-              {text("Add", "أضف")}
-            </button>
+          {isPriceOnRequest(p) ? (
+            <>
+              <span className="text-sm font-semibold">
+                {text("Price on request", "السعر عند الطلب")}
+              </span>
+              <QuoteButton
+                product={p}
+                className={button}
+                label={`${text("Request a quote", "اطلب عرض سعر")}: ${p.name[lang]}`}
+              >
+                {text("Quote", "عرض سعر")}
+              </QuoteButton>
+            </>
           ) : (
-            <QuoteButton
-              product={p}
-              className={button}
-              label={`${text("Request a quote", "اطلب عرض سعر")}: ${p.name[lang]}`}
-            >
-              {text("Quote", "عرض سعر")}
-            </QuoteButton>
+            <>
+              <span className="text-2xl">
+                <Money value={p.price} />
+              </span>
+              {isAvailable(p) ? (
+                <button
+                  onClick={() => add(p, p.minQuantity)}
+                  className={button}
+                  aria-label={`${text("Add to cart", "أضف للسلة")}: ${p.name[lang]}`}
+                >
+                  <ShoppingCart size={16} />
+                  {text("Add", "أضف")}
+                </button>
+              ) : (
+                <QuoteButton
+                  product={p}
+                  className={button}
+                  label={`${text("Request a quote", "اطلب عرض سعر")}: ${p.name[lang]}`}
+                >
+                  {text("Quote", "عرض سعر")}
+                </QuoteButton>
+              )}
+            </>
           )}
         </div>
       </div>

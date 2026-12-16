@@ -20,6 +20,7 @@ import {
   checkSvgLogo,
   imageObjectPath,
   logoObjectPath,
+  matchImageFile,
   sniffLogoType,
   validateBrand,
   slugify,
@@ -1059,5 +1060,114 @@ describe("brand validation", () => {
     expect(
       toCatalogError({ message: "brand_parent_too_deep", code: "P0001" }).code,
     ).toBe("brand_parent_too_deep");
+  });
+});
+
+// ------------------------------------------------------------------ bulk photos by reference
+
+describe("bulk photo upload by reference", () => {
+  const rows = [
+    { id: "p-tg2k", slug: "bessey-tg-2k", skus: ["TG10-2K", "TG12-2K"] },
+    { id: "p-tg", slug: "bessey-tg", skus: ["TG10"] },
+    { id: "p-d52", slug: "bessey-d52-2", skus: ["D52-2"] },
+    { id: "p-a", slug: "brand-a-xm", skus: ["XM1"] },
+    { id: "p-b", slug: "brand-b-xm", skus: ["XM2"] },
+  ];
+  it("matches file names to products by URL ending or SKU", () => {
+    expect(matchImageFile("TG-2K.jpg", rows)).toEqual({
+      kind: "match",
+      productId: "p-tg2k",
+      extra: false,
+    });
+    expect(matchImageFile("TG.jpg", rows)).toEqual({
+      kind: "match",
+      productId: "p-tg",
+      extra: false,
+    });
+    expect(matchImageFile("tg12-2k.JPG", rows)).toEqual({
+      kind: "match",
+      productId: "p-tg2k",
+      extra: false,
+    });
+    expect(matchImageFile("TG-2K-2.jpg", rows)).toEqual({
+      kind: "match",
+      productId: "p-tg2k",
+      extra: true,
+    });
+    expect(matchImageFile("TG-2K_3.webp", rows)).toEqual({
+      kind: "match",
+      productId: "p-tg2k",
+      extra: true,
+    });
+    // A reference that itself ends in "-2" is matched as is, not as a second photo.
+    expect(matchImageFile("D52-2.jpg", rows)).toEqual({
+      kind: "match",
+      productId: "p-d52",
+      extra: false,
+    });
+    expect(matchImageFile("XM.jpg", rows)).toEqual({
+      kind: "ambiguous",
+      productIds: ["p-a", "p-b"],
+    });
+    expect(matchImageFile("unknown.jpg", rows)).toEqual({ kind: "none" });
+  });
+
+  it("previews matches, skips products with photos, and uploads the rest", async () => {
+    const withPhotos = {
+      ...archivedRow,
+      slug: "test-only-archived",
+      image_count: 1,
+    };
+    const api = catalogApi({
+      listProducts: vi.fn(async () => [
+        { ...listRow, image_count: 0 },
+        withPhotos,
+      ]),
+    });
+    await render(
+      <AdminPage api={ordersApi("catalog_manager")} catalogApi={api} />,
+      staffUser,
+    );
+    await click(buttonNamed("Upload photos by reference"));
+    const element = field<HTMLInputElement>("bulk-images");
+    const files = [
+      new File(
+        [new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+        "TEST-ONLY-GLV.png",
+        { type: "image/png" },
+      ),
+      new File(
+        [new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+        "TEST-ONLY-GLV-2.png",
+        { type: "image/png" },
+      ),
+      new File(
+        [new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+        "test-only-archived.png",
+        { type: "image/png" },
+      ),
+      new File(["x"], "nobody.png", { type: "image/png" }),
+    ];
+    Object.defineProperty(element, "files", {
+      value: files,
+      configurable: true,
+    });
+    await act(async () => {
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+    expect(container.textContent).toContain("4 files: 2 to upload, 2 skipped.");
+    expect(
+      container.querySelector('[data-file="test-only-archived.png"]')
+        ?.textContent,
+    ).toContain("Already has photos");
+    expect(
+      container.querySelector('[data-file="nobody.png"]')?.textContent,
+    ).toContain("No product with this reference.");
+    await click(buttonNamed("Upload 2 photos"));
+    expect(api.uploadImage).toHaveBeenCalledTimes(2);
+    expect(api.uploadImage).toHaveBeenCalledWith(PRODUCT_ID, files[0]);
+    expect(api.uploadImage).toHaveBeenCalledWith(PRODUCT_ID, files[1]);
+    expect(container.textContent).toContain("Done: 2 uploaded, 0 failed.");
   });
 });

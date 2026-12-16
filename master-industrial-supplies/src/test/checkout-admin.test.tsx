@@ -40,6 +40,7 @@ const liveProduct: Product = {
   brandParentSlug: null,
   specs: [],
   images: [],
+  references: [{ sku: "TEST-ONLY-0001", price: 1, availability: "low_stock" }],
 };
 vi.mock("@/features/store/catalog", async (importOriginal) => {
   const actual =

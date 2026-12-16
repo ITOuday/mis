@@ -32,9 +32,18 @@ export type Product = {
   specs: Array<{ label: Localized; value: Localized }>;
   /** Product photos, primary first. Empty when none were uploaded. */
   images: Array<{ url: string; alt: Localized }>;
+  /** Every public reference (size/variant) of the product, default first. */
+  references: Array<{ sku: string; price: number; availability: StockBand }>;
 };
-export const isAvailable = (p: Pick<Product, "availability">) =>
-  p.availability !== "out_of_stock";
+/**
+ * Prices at or below this are placeholders entered while the real price is unknown (the owner
+ * uses 0.100 LYD). Such products show "Price on request" and cannot be added to the cart.
+ */
+export const PLACEHOLDER_PRICE_MAX = 0.1;
+export const isPriceOnRequest = (p: Pick<Product, "price">) =>
+  p.price <= PLACEHOLDER_PRICE_MAX;
+export const isAvailable = (p: Pick<Product, "availability" | "price">) =>
+  p.availability !== "out_of_stock" && !isPriceOnRequest(p);
 export function bandFor(stock: number): StockBand {
   return stock <= 0 ? "out_of_stock" : stock <= 10 ? "low_stock" : "in_stock";
 }
@@ -255,6 +264,13 @@ export const products: Product[] = [
     brandSlug: brandSlugOf(brand),
     brandParentSlug: null,
     images: [],
+    references: [
+      {
+        sku: `MIS-${String(index + 1).padStart(4, "0")}`,
+        price,
+        availability: bandFor(stock),
+      },
+    ],
     sku: `MIS-${String(index + 1).padStart(4, "0")}`,
     specs: [
       {

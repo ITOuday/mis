@@ -761,7 +761,8 @@ folder from Supabase Dashboard → Storage → product-images (it held only BESS
 - **Mailboxes: Zoho Mail Lite** (1 user, 10 GB, about $12/year, renews 2027-12-16).
   Mailbox `it@masteris.ly` is the Zoho super admin. Free aliases on it: `contact@`,
   `info@`, `sales@`, `orders@`. Outlook/IMAP needs "Accès IMAP" enabled in Zoho settings
-  (`imap.zoho.com:993`, `smtp.zoho.com:465`, SSL; `.eu` hosts if the account is on zoho.eu).
+  (paid plan servers: `imappro.zoho.com:993` SSL, `smtppro.zoho.com:465` SSL or 587 TLS;
+  username is the full address).
 - **Website email: Resend**, domain `masteris.ly` (region eu-west-1), status **verified**.
   Return-path/bounce subdomain is `send.masteris.ly`, so it does not clash with Zoho's MX.
 - **Supabase (production) changes, approved by the owner:**

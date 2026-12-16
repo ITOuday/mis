@@ -10,19 +10,20 @@ import { catalogService } from "@/features/store/catalog";
 import { useStore } from "@/features/store/state";
 import { icons } from "@/features/store/styles";
 import { input, useText } from "@/features/store/ui";
-import {
-  currentQuery,
-  insertSuggestion,
-  quoteSuggestions,
-  suggestionLine,
-} from "./suggest";
+import { addToQuote } from "./quoteList";
+import { currentQuery, quoteSuggestions, removeTyped } from "./suggest";
 
 // The quote "requirements" text with product suggestions: typing on a line suggests matching
 // products (out-of-stock ones first, since those are what customers usually ask a quote for).
-// Choosing one writes "REF — Name × 1" on that line. The text stays free-form and is submitted
-// as before (name="requirements").
+// Choosing one adds it to the quotation cart and removes the typed word. The text stays
+// free-form and is submitted as before (name="requirements").
 
-export function RequirementsField() {
+export function RequirementsField({
+  required = true,
+}: {
+  /** The text is optional once products are in the quotation cart. */
+  required?: boolean;
+}) {
   const text = useText();
   const { lang } = useStore();
   const id = useId();
@@ -55,12 +56,15 @@ export function RequirementsField() {
     const product = suggestions[index];
     const el = ref.current;
     if (!product || !el) return;
-    const next = insertSuggestion(value, caret, suggestionLine(product, lang));
+    // The product goes into the quotation cart (listed under this box with its quantity);
+    // the word typed to find it is removed so it is not listed twice.
+    addToQuote(product);
+    const next = removeTyped(value, caret);
     setValue(next.value);
     setCaret(next.caret);
     setActive(-1);
     setOpen(false);
-    // Put the caret on the new empty line once React has rendered the text.
+    // Put the caret back where the typed word was, once React has rendered the text.
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(next.caret, next.caret);
@@ -95,7 +99,10 @@ export function RequirementsField() {
       }}
     >
       <label className="block space-y-2 text-sm">
-        <span>{text("Product requirements", "متطلبات المنتجات")} *</span>
+        <span>
+          {text("Product requirements", "متطلبات المنتجات")}
+          {required ? " *" : ""}
+        </span>
         <textarea
           ref={ref}
           name="requirements"
@@ -103,7 +110,7 @@ export function RequirementsField() {
           rows={7}
           minLength={10}
           maxLength={6000}
-          required
+          required={required}
           value={value}
           aria-autocomplete="list"
           aria-controls={listId}
@@ -130,8 +137,8 @@ export function RequirementsField() {
       </label>
       <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
         {text(
-          "Suggestions show products to order on request first. Choose one to add its reference; one product per line.",
-          "تظهر أولاً المنتجات المتوفرة عند الطلب. اختر منتجاً لإضافة مرجعه؛ منتج واحد في كل سطر.",
+          "Type a product name or reference: products to order on request are suggested first. Choosing one adds it to your list below.",
+          "اكتب اسم المنتج أو مرجعه: تُقترح أولاً المنتجات المتوفرة عند الطلب. اختيار منتج يضيفه إلى قائمتك أدناه.",
         )}
       </p>
       <ul

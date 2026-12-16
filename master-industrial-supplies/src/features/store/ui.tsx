@@ -16,6 +16,7 @@ import { T } from "./translations";
 import { catalogSource, isAvailable, type Product } from "./catalog";
 import { button, input, panel, icons } from "./styles";
 import { SearchBox } from "./SearchBox";
+import { QuoteButton } from "@/features/quotes/QuoteButton";
 export { button, input, panel, icons };
 export function useText() {
   const { lang } = useStore();
@@ -369,15 +370,24 @@ export function ProductCard({ product: p }: { product: Product }) {
           <span className="text-2xl">
             <Money value={p.price} />
           </span>
-          <button
-            disabled={!isAvailable(p)}
-            onClick={() => add(p, p.minQuantity)}
-            className={button}
-            aria-label={`${text("Add to cart", "أضف للسلة")}: ${p.name[lang]}`}
-          >
-            <ShoppingCart size={16} />
-            {text("Add", "أضف")}
-          </button>
+          {isAvailable(p) ? (
+            <button
+              onClick={() => add(p, p.minQuantity)}
+              className={button}
+              aria-label={`${text("Add to cart", "أضف للسلة")}: ${p.name[lang]}`}
+            >
+              <ShoppingCart size={16} />
+              {text("Add", "أضف")}
+            </button>
+          ) : (
+            <QuoteButton
+              product={p}
+              className={button}
+              label={`${text("Request a quote", "اطلب عرض سعر")}: ${p.name[lang]}`}
+            >
+              {text("Quote", "عرض سعر")}
+            </QuoteButton>
+          )}
         </div>
       </div>
     </article>

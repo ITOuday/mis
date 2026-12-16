@@ -7,9 +7,15 @@ import { StoreProvider } from "@/features/store/state";
 import { RequirementsField } from "@/features/quotes/RequirementsField";
 import {
   currentQuery,
-  insertSuggestion,
   quoteSuggestions,
+  removeTyped,
 } from "@/features/quotes/suggest";
+import {
+  addToQuote,
+  parseQuoteList,
+  resetQuoteListCache,
+  QUOTE_LIST_KEY,
+} from "@/features/quotes/quoteList";
 
 // Uses the demo catalog: the ProCare degreaser is the out-of-stock item.
 
@@ -34,12 +40,18 @@ describe("quote suggestion helpers", () => {
     expect(quoteSuggestions(products, "industrial", 2)).toHaveLength(2);
   });
 
-  it("replaces the typed line and moves to a new line", () => {
-    const value = "Hello\ndegr\nThanks";
-    const result = insertSuggestion(value, 10, "MIS-0014 — Degreaser × 1");
-    expect(result.value).toBe("Hello\nMIS-0014 — Degreaser × 1\nThanks");
-    expect(result.caret).toBe("Hello\nMIS-0014 — Degreaser × 1\n".length);
-    expect(insertSuggestion("degr", 4, "X × 1").value).toBe("X × 1\n");
+  it("removes the typed word, and its line when nothing else is on it", () => {
+    expect(removeTyped("Hello\ndegr\nThanks", 10)).toEqual({
+      value: "Hello\nThanks",
+      caret: 6,
+    });
+    expect(removeTyped("Hello\ndegr", 10)).toEqual({
+      value: "Hello",
+      caret: 5,
+    });
+    // What was searched is everything typed on the line, so that is what goes.
+    expect(removeTyped("safety helmet", 13)).toEqual({ value: "", caret: 0 });
+    expect(removeTyped("d", 1)).toEqual({ value: "d", caret: 1 });
   });
 });
 
@@ -53,6 +65,7 @@ describe("requirements field", () => {
     await act(async () => root?.unmount());
     container?.remove();
     localStorage.clear();
+    resetQuoteListCache();
   });
   async function settle() {
     await act(async () => {
@@ -93,7 +106,7 @@ describe("requirements field", () => {
       );
     });
 
-  it("suggests products while typing, out-of-stock first, and inserts the chosen one", async () => {
+  it("suggests products while typing, out-of-stock first, and puts the chosen one in the quotation cart", async () => {
     const area = await render();
     expect(area.getAttribute("aria-expanded")).toBe("false");
     await type(area, "We need:\nprocare");
@@ -106,9 +119,15 @@ describe("requirements field", () => {
     expect(area.getAttribute("aria-activedescendant")).toBe(options[0]!.id);
     await key(area, "Enter");
     await settle();
-    expect(area.value).toBe(
-      "We need:\nMIS-0014 — Industrial degreaser 5 L × 1\n",
-    );
+    expect(area.value).toBe("We need:");
+    expect(parseQuoteList(localStorage.getItem(QUOTE_LIST_KEY))).toEqual([
+      {
+        productId: "degreaser",
+        sku: "MIS-0014",
+        name: { en: "Industrial degreaser 5 L", ar: "مزيل شحوم صناعي 5 لتر" },
+        quantity: 1,
+      },
+    ]);
     expect(area.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -128,6 +147,34 @@ describe("requirements field", () => {
       (container.querySelector('[role="option"]') as HTMLElement).click();
     });
     await settle();
-    expect(area.value).toBe("MIS-0002 — Cordless drill 18V × 1\n");
+    expect(area.value).toBe("");
+    expect(
+      parseQuoteList(localStorage.getItem(QUOTE_LIST_KEY)).map((l) => l.sku),
+    ).toEqual(["MIS-0002"]);
+  });
+});
+
+describe("quotation cart storage", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetQuoteListCache();
+  });
+  it("keeps one line per product and ignores damaged storage", () => {
+    const helmet = products[0]!;
+    addToQuote(helmet);
+    addToQuote(helmet);
+    expect(parseQuoteList(localStorage.getItem(QUOTE_LIST_KEY))).toHaveLength(
+      1,
+    );
+    expect(parseQuoteList("not json")).toEqual([]);
+    expect(
+      parseQuoteList(
+        JSON.stringify([
+          { productId: "a", sku: "A", name: { en: "A", ar: "أ" }, quantity: 0 },
+          { productId: "b", sku: "B", name: { en: "B" }, quantity: 1 },
+          { productId: "c", sku: "C", name: { en: "C", ar: "ج" }, quantity: 2 },
+        ]),
+      ).map((l) => l.sku),
+    ).toEqual(["C"]);
   });
 });

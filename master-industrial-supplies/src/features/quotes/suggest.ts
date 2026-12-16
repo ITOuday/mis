@@ -28,29 +28,29 @@ export function quoteSuggestions(
   return [...outOfStock, ...inStock].slice(0, limit);
 }
 
-/** The line written for a chosen product. */
-export function suggestionLine(product: Product, lang: "en" | "ar") {
-  return `${product.sku} — ${product.name[lang]} × 1`;
-}
-
 /**
- * Replaces the caret's line with the chosen product and moves the caret to a fresh line, so the
- * customer can keep typing. Returns the new text and caret position.
+ * Removes what was typed on the caret's line to find a product (once it is in the quotation
+ * cart), and the line itself if nothing else is left on it. Returns the new text and caret.
  */
-export function insertSuggestion(
-  value: string,
-  caret: number,
-  line: string,
-  maxLength = 6000,
-) {
+export function removeTyped(value: string, caret: number) {
   const at = currentQuery(value, caret);
-  const start = at?.start ?? value.lastIndexOf("\n", caret - 1) + 1;
-  const end = at?.end ?? caret;
-  const before = value.slice(0, start);
-  const after = value.slice(end).replace(/^\n/, "");
-  const next = `${before}${line}\n${after}`.slice(0, maxLength);
-  return {
-    value: next,
-    caret: Math.min(next.length, before.length + line.length + 1),
-  };
+  if (!at) return { value, caret };
+  const lineStart = at.start;
+  const typedStart = value.lastIndexOf(at.query, caret);
+  const from = typedStart >= lineStart ? typedStart : lineStart;
+  let before = value.slice(0, from);
+  let after = value.slice(caret);
+  // The line is now empty: drop it (and one line break) so no blank line is left behind.
+  if (
+    !before.slice(lineStart).trim() &&
+    !after
+      .slice(0, after.indexOf("\n") === -1 ? after.length : after.indexOf("\n"))
+      .trim()
+  ) {
+    before = value.slice(0, lineStart);
+    const nl = after.indexOf("\n");
+    after = nl === -1 ? "" : after.slice(nl + 1);
+    if (!after && before.endsWith("\n")) before = before.slice(0, -1);
+  }
+  return { value: before + after, caret: before.length };
 }

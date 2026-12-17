@@ -45,6 +45,7 @@ import { catalogService, catalogSource } from "@/features/store/catalog";
 import { useQuery } from "@tanstack/react-query";
 import { T } from "@/features/store/translations";
 import { BrandStrip } from "@/features/store/BrandsPage";
+import { ReviewsSection } from "@/features/reviews/ReviewsSection";
 
 const catIcons = [
   Gauge,
@@ -236,6 +237,8 @@ function Index() {
             </div>
           ))}
         </section>
+
+        <ReviewsSection />
 
         <section className="relative overflow-hidden bg-primary p-8 text-primary-foreground md:p-12">
           <div className="slash-stripe absolute inset-0 opacity-20" />

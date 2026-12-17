@@ -118,9 +118,17 @@ export function SurveyPage({
             "إجابتك تساعدنا على خدمتك بشكل أفضل.",
           )}
         </p>
-        <a className={`${button} mt-5`} href="/shop">
-          {text("Continue shopping", "متابعة التسوق")}
-        </a>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <a className={button} href="/#reviews">
+            {text("Share a public review", "شارك تقييماً علنياً")}
+          </a>
+          <a
+            className="inline-flex items-center px-5 py-3 text-sm font-semibold underline"
+            href="/shop"
+          >
+            {text("Continue shopping", "متابعة التسوق")}
+          </a>
+        </div>
       </div>
     );
   } else {

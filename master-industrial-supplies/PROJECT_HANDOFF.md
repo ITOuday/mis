@@ -735,8 +735,8 @@ Owner's choices: reviews of the shop overall (not per product); only signed-in c
 at least one **delivered** order may review; every review is hidden until an admin publishes it;
 the section is on the home page; a rare pop-up invites delivered customers who have not reviewed.
 
-- **Database** (`supabase/migrations/20261217090000_store_reviews.sql`, **not applied to hosted
-  yet**; needs the owner's approval):
+- **Database** (`supabase/migrations/20261217090000_store_reviews.sql`, applied to hosted on
+  2026-12-17 with the owner's approval, see "Hosted rollout" below):
   - enum `public.review_status` (`pending`, `approved`, `hidden`);
   - table `public.store_reviews`: one row per customer (`customer_id` unique, cascade on user
     delete), `rating` 1-5, `comment` 10-1000 chars, optional `display_name` / `company` / `city`
@@ -774,6 +774,19 @@ the section is on the home page; a rare pop-up invites delivered customers who h
   - `ReviewsAdmin.tsx`: `/admin` → **Reviews** tab (admins only): filter Waiting / Published /
     Hidden / All; Publish or Hide.
   - The satisfaction survey's thank-you screen now links to `/#reviews` ("Share a public review").
+- Hosted rollout (2026-12-17, approved by the owner), through the Management API query endpoint:
+  - History guard: 12 versions ending at `20261216170000`; no `store_reviews` or `review_status`.
+  - Dry runs (migration + suite in one batch, TAP lines captured in a temp table and returned by a
+    final RAISE, so nothing persisted): `store_reviews` 41/41; `catalog_foundation` 48/53 with
+    the same 5 known TEST-data failures (30, 31, 35, 48, 49); allowlist tests 50/51 pass.
+  - Applied in one transaction (with the history guard) and recorded as
+    `20261217090000 store_reviews`.
+  - Verified: RLS on, one policy (`store_reviews_admin_read`), anon has no table grants,
+    authenticated only SELECT; anon can execute exactly `get_order_survey`,
+    `list_store_reviews`, `submit_order_survey`, `submit_quote_request`; anon
+    `list_store_reviews()` returns `{count: 0, average: null, reviews: []}` and a direct anon
+    read is refused; 0 rows; pgTAP not left installed. The dry runs advanced `order_number_seq`
+    (sequences do not roll back), so some order numbers are skipped.
 - Not done: no email when a review arrives (admins check the tab); no per-product reviews.
 
 ## Vercel preview hosting (2026-12-15)

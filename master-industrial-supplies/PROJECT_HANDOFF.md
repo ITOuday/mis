@@ -1,6 +1,6 @@
 # Master Industrial Supplies - Project Handoff
 
-Updated: 2026-12-15
+Updated: 2026-12-17
 
 This document is a continuity note for anyone continuing work in this project,
 including another AI assistant. Read it alongside `README.md` and `AGENTS.md`.
@@ -728,6 +728,66 @@ records, in one guarded transaction after a rolled-back dry run; no orders, quot
 history referenced them; the BESSEY brand was kept). The 240 photo files (46 MB) are still in
 the `product-images` bucket, unreferenced and not readable by visitors: delete the `products`
 folder from Supabase Dashboard → Storage → product-images (it held only BESSEY photos).
+
+## Store reviews (2026-12-17, branch `claude/customer-reviews`)
+
+Owner's choices: reviews of the shop overall (not per product); only signed-in customers with
+at least one **delivered** order may review; every review is hidden until an admin publishes it;
+the section is on the home page; a rare pop-up invites delivered customers who have not reviewed.
+
+- **Database** (`supabase/migrations/20261217090000_store_reviews.sql`, applied to hosted on
+  2026-12-17 with the owner's approval, see "Hosted rollout" below):
+  - enum `public.review_status` (`pending`, `approved`, `hidden`);
+  - table `public.store_reviews`: one row per customer (`customer_id` unique, cascade on user
+    delete), `rating` 1-5, `comment` 10-1000 chars, optional `display_name` / `company` / `city`
+    (what the customer chooses to show), `locale`, `status`, `submitted_at`, `moderated_at/by`.
+    RLS on; only `authenticated` has a SELECT grant and the only policy is active admins. No
+    INSERT/UPDATE/DELETE grants: writes go through the functions below.
+  - `list_store_reviews(p_limit)` (anon + authenticated, SECURITY DEFINER): approved reviews
+    only (max 24), with count and average; never returns `customer_id`.
+  - `my_store_review()` (authenticated): eligibility (a delivered order), the caller's review and
+    pre-fill values from their latest delivered order.
+  - `submit_store_review(p_review jsonb)` (authenticated): requires a delivered order
+    (`not_eligible`), validates/trims input (`invalid_review` + field in `detail`), creates or
+    replaces the caller's review and always sets it back to `pending`.
+  - `moderate_store_review(p_review_id, p_status)` (authenticated, re-checks the admin role).
+  - Rollback: `supabase/rollback/20261217090000_store_reviews.rollback.sql` (refuses if any
+    review exists).
+- **Tests:** `supabase/tests/store_reviews.test.sql` (41 pgTAP); `catalog_foundation` allowlists
+  (tests 50, 51) now include the four review functions. Local PostgreSQL 16.15 with the stub: all
+  8 suites pass (store_reviews 41/41, catalog_foundation 53/53, others unchanged); rollback and
+  re-apply are clean. Vitest: `src/test/reviews.test.tsx` (20).
+- **Frontend** (`src/features/reviews/`):
+  - `ReviewsSection.tsx`: home page block "What our customers say" (average, up to 6 approved
+    reviews, "Leave a review" button opening the form in a dialog). Anchor `/#reviews`.
+  - `ReviewForm.tsx`: sign-in link for visitors, a note for customers without a delivered order,
+    otherwise stars + comment + optional name/company/city (pre-filled, can be cleared; with none
+    the review shows as "Verified customer"). Editing an existing review re-submits it for approval.
+  - `ReviewPrompt.tsx` + `prompt.ts`: the pop-up, mounted in `src/routes/__root.tsx`. Shown only
+    to signed-in customers with a delivered order and no review, only on browsing pages (`/`,
+    `/shop`, `/search`, `/brands`, `/about`, `/services`, `/product/*`; never checkout, cart,
+    account, quote, contact, survey or admin), after 20 s on the page and never while the visitor
+    is typing. At most once per 30 days and twice in total; "Don't ask again" or submitting a
+    review stops it. The cap is stored per user in the browser (`localStorage`,
+    `mis.reviewPrompt.<userId>`), so another device can show it again (still max twice there);
+    the server-side "already reviewed" check applies everywhere.
+  - `ReviewsAdmin.tsx`: `/admin` → **Reviews** tab (admins only): filter Waiting / Published /
+    Hidden / All; Publish or Hide.
+  - The satisfaction survey's thank-you screen now links to `/#reviews` ("Share a public review").
+- Hosted rollout (2026-12-17, approved by the owner), through the Management API query endpoint:
+  - History guard: 12 versions ending at `20261216170000`; no `store_reviews` or `review_status`.
+  - Dry runs (migration + suite in one batch, TAP lines captured in a temp table and returned by a
+    final RAISE, so nothing persisted): `store_reviews` 41/41; `catalog_foundation` 48/53 with
+    the same 5 known TEST-data failures (30, 31, 35, 48, 49); allowlist tests 50/51 pass.
+  - Applied in one transaction (with the history guard) and recorded as
+    `20261217090000 store_reviews`.
+  - Verified: RLS on, one policy (`store_reviews_admin_read`), anon has no table grants,
+    authenticated only SELECT; anon can execute exactly `get_order_survey`,
+    `list_store_reviews`, `submit_order_survey`, `submit_quote_request`; anon
+    `list_store_reviews()` returns `{count: 0, average: null, reviews: []}` and a direct anon
+    read is refused; 0 rows; pgTAP not left installed. The dry runs advanced `order_number_seq`
+    (sequences do not roll back), so some order numbers are skipped.
+- Not done: no email when a review arrives (admins check the tab); no per-product reviews.
 
 ## Vercel preview hosting (2026-12-15)
 

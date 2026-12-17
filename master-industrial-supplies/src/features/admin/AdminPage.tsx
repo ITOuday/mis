@@ -30,6 +30,11 @@ import { CatalogAdmin } from "@/features/admin/catalog/CatalogAdmin";
 import { QuotesAdmin } from "@/features/quotes/QuotesAdmin";
 import { useQuoteCount } from "@/features/quotes/useQuoteCount";
 import { supabaseQuotesApi, type QuotesApi } from "@/features/quotes/service";
+import { ReviewsAdmin } from "@/features/reviews/ReviewsAdmin";
+import {
+  supabaseReviewsAdminApi,
+  type ReviewsAdminApi,
+} from "@/features/reviews/service";
 import {
   fetchStaffRole,
   supabaseCatalogAdminApi,
@@ -77,10 +82,12 @@ export function AdminPage({
   api,
   catalogApi,
   quotesApi,
+  reviewsApi,
 }: {
   api?: AdminApi;
   catalogApi?: CatalogAdminApi;
   quotesApi?: QuotesApi;
+  reviewsApi?: ReviewsAdminApi;
 } = {}) {
   const { client, user, loading } = useAuth();
   const text = useText();
@@ -88,6 +95,8 @@ export function AdminPage({
   const catalog =
     catalogApi ?? (client ? supabaseCatalogAdminApi(client) : null);
   const quotes = quotesApi ?? (client ? supabaseQuotesApi(client) : null);
+  const reviews =
+    reviewsApi ?? (client ? supabaseReviewsAdminApi(client) : null);
   const access = useQuery({
     queryKey: ["admin", "access", user?.id],
     queryFn: () => adminApi!.staffRole(user!.id),
@@ -148,6 +157,7 @@ export function AdminPage({
         api={adminApi}
         catalog={catalog}
         quotes={quotes}
+        reviews={reviews}
       />
     );
   }
@@ -159,7 +169,7 @@ export function AdminPage({
 }
 
 /**
- * Admins see Orders, Quotes and Catalog; catalog managers see Catalog only (orders and quote
+ * Admins see Orders, Quotes, Reviews and Catalog; catalog managers see Catalog only (orders and quote
  * requests hold customer details and are admin-only in RLS).
  */
 function StaffArea({
@@ -167,14 +177,16 @@ function StaffArea({
   api,
   catalog,
   quotes,
+  reviews,
 }: {
   role: StaffRole;
   api: AdminApi;
   catalog: CatalogAdminApi;
   quotes: QuotesApi | null;
+  reviews: ReviewsAdminApi | null;
 }) {
   const text = useText();
-  const [tab, setTab] = useState<"orders" | "quotes" | "catalog">(
+  const [tab, setTab] = useState<"orders" | "quotes" | "reviews" | "catalog">(
     role === "admin" ? "orders" : "catalog",
   );
   const newQuotes = useQuoteCount(role === "admin" ? quotes : null);
@@ -194,6 +206,9 @@ function StaffArea({
                     : text("Quotes", "عروض الأسعار"),
                 ],
               ] as const)
+            : []),
+          ...(reviews
+            ? ([["reviews", text("Reviews", "التقييمات")]] as const)
             : []),
           ["catalog", text("Catalog", "الكتالوج")],
         ] as const)
@@ -223,6 +238,8 @@ function StaffArea({
           <AdminOrders api={api} />
         ) : active === "quotes" && quotes ? (
           <QuotesAdmin api={quotes} />
+        ) : active === "reviews" && reviews ? (
+          <ReviewsAdmin api={reviews} />
         ) : (
           <CatalogAdmin api={catalog} />
         )}

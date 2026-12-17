@@ -1,5 +1,6 @@
 import { StoreProvider } from "@/features/store/state";
 import { AuthProvider } from "@/features/auth/AuthProvider";
+import { ReviewPromptMount } from "@/features/reviews/ReviewPrompt";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -143,6 +144,7 @@ function RootComponent() {
       <StoreProvider>
         <AuthProvider>
           <Outlet />
+          <ReviewPromptMount />
         </AuthProvider>
       </StoreProvider>
     </QueryClientProvider>

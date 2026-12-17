@@ -17,5 +17,11 @@ export const Route = createFileRoute("/shop")({
 
 function ShopRoute() {
   const query = Route.useSearch();
-  return <CatalogPage key={JSON.stringify(query)} query={query} />;
+  const navigate = Route.useNavigate();
+  return (
+    <CatalogPage
+      query={query}
+      onApply={(next) => void navigate({ search: next })}
+    />
+  );
 }

@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { isAvailable, type Lang, type Product } from "./catalog";
+import { LANG_COOKIE, parseLang, readLangCookie, rememberLang } from "./lang";
 
 export type CartLine = { productId: string; quantity: number };
 export function parseCart(value: string | null): CartLine[] {
@@ -44,23 +45,33 @@ type Store = {
 };
 const Context = createContext<Store | null>(null);
 
-function getInitialLang(): Lang {
-  if (typeof window === "undefined") return "en";
-  try {
-    return localStorage.getItem("mis-lang") === "ar" ? "ar" : "en";
-  } catch {
-    return "en";
-  }
-}
-
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(getInitialLang);
+/**
+ * `initialLang` comes from the language cookie read on the server (root route loader), so the
+ * server and the browser render the same language and hydration matches.
+ */
+export function StoreProvider({
+  children,
+  initialLang = "en",
+}: {
+  children: ReactNode;
+  initialLang?: Lang;
+}) {
+  const [lang, setLang] = useState<Lang>(initialLang);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     try {
       setCart(parseCart(localStorage.getItem("mis-cart")));
+    } catch {
+      /* Storage is optional. */
+    }
+    // Visitors from before the cookie existed: adopt their saved choice once, after hydration.
+    try {
+      if (!readLangCookie(document.cookie)) {
+        const saved = parseLang(localStorage.getItem(LANG_COOKIE));
+        if (saved) setLang(saved);
+      }
     } catch {
       /* Storage is optional. */
     }
@@ -72,10 +83,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (ready) {
       try {
         localStorage.setItem("mis-cart", JSON.stringify(cart));
-        localStorage.setItem("mis-lang", lang);
       } catch {
         /* Keep working in memory. */
       }
+      rememberLang(lang);
     }
   }, [cart, lang, ready]);
   // Keep tabs in step: a cart changed in another tab replaces this one (the storage event only

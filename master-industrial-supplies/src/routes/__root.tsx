@@ -1,6 +1,8 @@
 import { StoreProvider } from "@/features/store/state";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { ReviewPromptMount } from "@/features/reviews/ReviewPrompt";
+import { LanguageAccountSync } from "@/features/store/LanguageAccountSync";
+import { getPreferredLang } from "@/features/store/preferredLang";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -114,6 +116,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
       ],
     }),
+    // The visitor's language cookie, so the server renders the page in their language.
+    loader: () => ({ lang: getPreferredLang() }),
     shellComponent: RootShell,
     component: RootComponent,
     notFoundComponent: NotFoundComponent,
@@ -122,8 +126,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 );
 
 function RootShell({ children }: { children: ReactNode }) {
+  const { lang } = Route.useLoaderData();
   return (
-    <html lang="en">
+    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
       <head>
         <HeadContent />
       </head>
@@ -137,12 +142,14 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const { lang } = Route.useLoaderData();
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <StoreProvider><Outlet /></StoreProvider> breaks all child routes. */}
-      <StoreProvider>
+      <StoreProvider initialLang={lang}>
         <AuthProvider>
+          <LanguageAccountSync />
           <Outlet />
           <ReviewPromptMount />
         </AuthProvider>

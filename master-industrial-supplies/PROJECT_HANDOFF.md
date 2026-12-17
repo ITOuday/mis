@@ -789,14 +789,31 @@ the section is on the home page; a rare pop-up invites delivered customers who h
     (sequences do not roll back), so some order numbers are skipped.
 - Not done: no email when a review arrives (admins check the tab); no per-product reviews.
 
+## Private live site on masteris.ly (2026-12-17, approved by the owner)
+
+- Vercel Deployment Protection → Vercel Authentication scope changed from "Standard"
+  (`all_except_custom_domains`) to **All Deployments** (`all`). Every URL, including
+  `masteris.ly` and `www.masteris.ly`, now asks for a Vercel login; only team members and people
+  granted access can view. Changed before the first production build, so the domain was never public.
+- Env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` now target Preview **and Production**.
+- The Ignored Build Step was **removed** (`commandForIgnoringBuildStep = null`): every push to
+  `main` now builds and publishes production (still behind the login).
+- First production deployment: `dpl_45ffBCcMuJQoFcFuSiTerTKtFoH6` from main `5a300dc`, READY,
+  aliased to `masteris.ly`, `www.masteris.ly`, `master-industrial-supplies.vercel.app`.
+- Supabase Auth already had Site URL `https://masteris.ly` and the `/account` redirect URLs; no change.
+- Inviting viewers: they need a (free) Vercel account, open masteris.ly, "Request access", and the
+  owner approves in Vercel. Hobby plan limits: 1 external user per account and 1 shareable link.
+  More viewers need Vercel Pro (also needed before a commercial launch).
+- To open the site to the public at launch: set the protection back to Standard
+  (`all_except_custom_domains`) in Vercel → Project → Settings → Deployment Protection.
+- Orders placed on masteris.ly are real orders in the production database (real emails).
+
 ## Vercel preview hosting (2026-12-15)
 
 - Vercel project `master-industrial-supplies` (team `itouday`, Hobby), Root Directory
   `master-industrial-supplies`, linked to GitHub `ITOuday/mis`.
-- **Preview only.** The project's "Ignored Build Step" is
-  `if [ "$VERCEL_ENV" = "production" ]; then exit 0; else exit 1; fi`, so pushes to `main`
-  do not build a production deployment; every other branch gets a preview. Remove it only
-  when launching.
+- The former "Ignored Build Step" (skip production builds) was removed on 2026-12-17; see
+  "Private live site on masteris.ly".
 - Env vars (Preview only): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public key).
 - Previews use Vercel Authentication (visitors must be signed in to Vercel on the team).
 - Supabase Auth redirect allow list includes `/account` and `/account?mode=update-password`

@@ -789,6 +789,28 @@ the section is on the home page; a rare pop-up invites delivered customers who h
     (sequences do not roll back), so some order numbers are skipped.
 - Not done: no email when a review arrives (admins check the tab); no per-product reviews.
 
+## Filters without reload; language cookie (2026-12-17, branch `claude/filters-language`)
+
+- **Shop/search filters** (`CatalogPage.tsx`, `routes/shop.tsx`, `routes/search.tsx`): the filter
+  form now calls `onApply`, which updates the URL with the router (`navigate({ search })`)
+  instead of a full page load. The URL still holds every filter, so links, refresh and the back
+  button work. The current products stay visible (dimmed) while the new list loads
+  (`placeholderData: keepPreviousData`); the page number resets on every filter change. Without
+  `onApply` (tests) the form still submits normally.
+- **Language / hydration fix**: the language was read from localStorage during the first
+  browser render, while the server always rendered English, causing a hydration mismatch.
+  Now the choice is stored in a cookie `mis-lang` (1 year, `SameSite=Lax`, plus the
+  localStorage copy). The root route loader reads it with `getPreferredLang()`
+  (`createIsomorphicFn`: `getCookie` on the server, `document.cookie` in the browser) and
+  passes it to `StoreProvider initialLang` and `<html lang dir>`, so the server renders the
+  right language. Visitors with only the old localStorage value are switched once after
+  hydration.
+- **Signed-in customers**: `LanguageAccountSync` saves the choice in Supabase user metadata
+  `preferred_lang` and applies it on sign-in, so it follows them across devices. No database
+  change.
+- Privacy page text updated (cookie + account). Tests: `src/test/filters-language.test.tsx`
+  (11); `src/test/setup.ts` clears the language cookie between tests.
+
 ## Private live site on masteris.ly (2026-12-17, approved by the owner)
 
 - Vercel Deployment Protection → Vercel Authentication scope changed from "Standard"

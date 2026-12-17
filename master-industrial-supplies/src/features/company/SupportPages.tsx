@@ -659,8 +659,8 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
         [
           text("Browser storage", "تخزين المتصفح"),
           text(
-            "The site saves your language choice (mis-lang) and cart product IDs and quantities (mis-cart) in localStorage when available. This is browser-specific, not an online account. Clear site data in your browser settings to remove it.",
-            "يحفظ الموقع اختيار اللغة (mis-lang) ومعرّفات منتجات السلة وكمياتها (mis-cart) في التخزين المحلي عند توفره. هذا خاص بالمتصفح وليس حساباً عبر الإنترنت. يمكنك حذف ذلك بمسح بيانات الموقع من إعدادات المتصفح.",
+            "The site saves your language choice in a cookie and in localStorage (mis-lang), so pages open in your language, and your cart product IDs and quantities in localStorage (mis-cart). If you are signed in, your language choice is also saved in your account so it follows you to other devices. Clear site data in your browser settings to remove what is stored in the browser.",
+            "يحفظ الموقع اختيار اللغة في ملف تعريف ارتباط وفي التخزين المحلي (mis-lang) لتُفتح الصفحات بلغتك، ومعرّفات منتجات السلة وكمياتها في التخزين المحلي (mis-cart). إذا كنت مسجلاً الدخول، يُحفظ اختيار اللغة أيضاً في حسابك ليرافقك على أجهزتك الأخرى. يمكنك حذف ما يُخزَّن في المتصفح بمسح بيانات الموقع من إعدادات المتصفح.",
           ),
         ],
         [

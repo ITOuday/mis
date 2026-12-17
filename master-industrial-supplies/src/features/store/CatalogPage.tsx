@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
 import { catalogService, type CatalogQuery } from "./catalog";
 import { pageWindow } from "./pagination";
 import { useStore } from "./state";
@@ -106,20 +106,46 @@ export function parseCatalogSearch(
       : {}),
   };
 }
+/** The filter form's values as a catalog query (same rules as the URL). */
+export function formToCatalogSearch(form: HTMLFormElement): CatalogQuery {
+  const raw: Record<string, unknown> = {};
+  for (const [key, value] of new FormData(form)) {
+    if (typeof value === "string" && value.trim() !== "") raw[key] = value;
+  }
+  return parseCatalogSearch(raw);
+}
+
 export function CatalogPage({
   query,
   search = false,
+  onApply,
 }: {
   query: CatalogQuery;
   search?: boolean;
+  /**
+   * Applies new filters without reloading the page (the routes update the URL). Without it the
+   * form falls back to a normal page load.
+   */
+  onApply?: (next: CatalogQuery) => void;
 }) {
   const { lang } = useStore();
   const text = useText();
-  const [page, setPage] = useState(1);
-  const { data, isPending, isError, refetch } = useQuery({
+  const queryKey = JSON.stringify(query);
+  // Back to page 1 whenever the filters change.
+  const [paging, setPaging] = useState({ key: queryKey, page: 1 });
+  const page = paging.key === queryKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ key: queryKey, page: next });
+  const { data, isPending, isError, refetch, isPlaceholderData } = useQuery({
     queryKey: ["catalog", query],
     queryFn: () => catalogService.list(query),
+    // Keep showing the current products while the new filter loads.
+    placeholderData: keepPreviousData,
   });
+  function apply(event: FormEvent<HTMLFormElement>) {
+    if (!onApply) return;
+    event.preventDefault();
+    onApply(formToCatalogSearch(event.currentTarget));
+  }
   const brands = useBrands();
   const brandList = brands.data ?? [];
   const brand = query.brand
@@ -147,7 +173,9 @@ export function CatalogPage({
       <div className="grid gap-8 lg:grid-cols-[240px_1fr]">
         <aside>
           <form
+            key={queryKey}
             action={search ? "/search" : "/shop"}
+            onSubmit={apply}
             className="space-y-5 border bg-card p-5"
           >
             <h2 className="font-display text-xl font-bold">
@@ -258,12 +286,20 @@ export function CatalogPage({
             <a
               className="block text-center text-sm underline"
               href={search ? "/search" : "/shop"}
+              onClick={(event) => {
+                if (!onApply) return;
+                event.preventDefault();
+                onApply({});
+              }}
             >
               {text("Clear filters", "مسح التصفية")}
             </a>
           </form>
         </aside>
-        <div className="min-w-0">
+        <div
+          className={`min-w-0 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}
+          aria-busy={isPlaceholderData || undefined}
+        >
           {brand && (
             <BrandBanner brand={brand} parent={parent} subBrands={subBrands} />
           )}

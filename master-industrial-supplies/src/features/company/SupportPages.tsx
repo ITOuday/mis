@@ -710,6 +710,13 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
           ),
         ],
         [
+          text("Visitor statistics", "إحصاءات الزوار"),
+          text(
+            "We use Vercel Web Analytics to count page views without cookies: the page visited, the referring site, the country, and the device, browser and operating system type. Visitors are not identified and no advertising tools are used. Private links (such as survey and unsubscribe links) are counted without their personal code.",
+            "نستخدم Vercel Web Analytics لإحصاء مشاهدات الصفحات دون ملفات تعريف ارتباط: الصفحة التي تمت زيارتها، والموقع المُحيل، والبلد، ونوع الجهاز والمتصفح ونظام التشغيل. لا يتم التعرف على هوية الزوار ولا تُستخدم أدوات إعلانية. تُحتسب الروابط الخاصة (مثل روابط الاستبيان وإلغاء الاشتراك) دون رمزها الشخصي.",
+          ),
+        ],
+        [
           text("External resources & hosting", "الموارد الخارجية والاستضافة"),
           text(
             "The site loads Google Fonts and may load a remotely hosted logo. Those providers and the hosting platform receive normal network request information such as IP addresses. Their own policies and platform settings also apply.",
@@ -719,8 +726,8 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
         [
           text("Before connecting live services", "قبل ربط الخدمات الفعلية"),
           text(
-            "Authentication, orders, payments, enquiries and analytics will require an updated notice covering purpose, retention, processors and how users can exercise applicable rights. No analytics or advertising tools are added by this frontend implementation.",
-            "يتطلب تسجيل الدخول والطلبات والدفع والاستفسارات والتحليلات إشعاراً محدثاً يوضح الغرض والاحتفاظ بالبيانات ومعالجيها وكيفية ممارسة الحقوق المعمول بها. لم تُضف هذه الواجهة أدوات تحليل أو إعلانات.",
+            "Authentication, orders, payments, enquiries and analytics will require an updated notice covering purpose, retention, processors and how users can exercise applicable rights.",
+            "يتطلب تسجيل الدخول والطلبات والدفع والاستفسارات والتحليلات إشعاراً محدثاً يوضح الغرض والاحتفاظ بالبيانات ومعالجيها وكيفية ممارسة الحقوق المعمول بها.",
           ),
         ],
       ],

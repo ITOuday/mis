@@ -1029,6 +1029,18 @@ at launch); no weekly summary email.
   `unsubscribe_marketing`; anon cannot run `admin_reports`; 0 rows; pgTAP not left installed.
   Merged into `main` the same day.
 
+## Vercel Web Analytics (2026-12-19, branch `claude/web-analytics`)
+
+- `@vercel/analytics` (React `<Analytics />` in `src/routes/__root.tsx`, `mode` production only in
+  production builds). Cookie-free, aggregated page views: pages, referrers, countries, device,
+  browser and OS. Viewed in Vercel → project → Analytics (not in /admin).
+- `src/lib/analytics.ts` `analyticsBeforeSend`: `/admin` pages are not counted; the private
+  `token` parameter (survey and unsubscribe links) is removed before sending. Tests:
+  `src/test/analytics.test.ts` (3).
+- Privacy page: new "Visitor statistics" section (the old "no analytics" sentence was removed).
+- Requires Web Analytics to be enabled on the Vercel project (owner approval). While the site is
+  behind Vercel Authentication, only signed-in viewers are counted. Free-plan event limits apply.
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery

@@ -11,6 +11,7 @@ import {
   type OrderContact,
   type PlacedOrder,
 } from "@/features/orders/service";
+import { MarketingPreference } from "@/features/customers/MarketingPreference";
 import { catalogSource } from "./catalog";
 import { useCartProducts, OrderSummary } from "./CartPage";
 import { StoreShell, Empty, button, input, panel, Money, useText } from "./ui";
@@ -554,6 +555,7 @@ export function CheckoutPage({
                     }
                   />
                 </label>
+                <MarketingPreference source="checkout" />
                 <fieldset className="space-y-3 border p-4 text-sm">
                   <legend className="px-1 font-semibold">
                     {text("Payment method", "طريقة الدفع")}

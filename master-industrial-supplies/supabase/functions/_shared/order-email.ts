@@ -88,6 +88,8 @@ export type OutgoingEmail = {
   html: string;
   text: string;
   idempotencyKey: string;
+  /** Extra email headers (e.g. List-Unsubscribe on marketing emails). */
+  headers?: Record<string, string>;
 };
 
 export type SendResult =
@@ -204,6 +206,7 @@ export function createResendSender(options: {
           html: email.html,
           text: email.text,
           ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+          ...(email.headers ? { headers: email.headers } : {}),
         }),
       });
     } catch (error) {

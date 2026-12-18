@@ -15,6 +15,7 @@ import {
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
 import { useAuth } from "@/features/auth/useAuth";
 import { MyOrders } from "@/features/orders/MyOrders";
+import { MarketingPreference } from "@/features/customers/MarketingPreference";
 
 export type AccountMode = "signin" | "register" | "reset" | "update-password";
 /** Pages a sign-in may return to (allowlisted; never an arbitrary URL). */
@@ -104,11 +105,17 @@ export function AccountPage({
       if (mode === "register") {
         const fullName = String(formData.get("name") ?? "").trim();
         const company = String(formData.get("company") ?? "").trim();
+        // Opt-out model: news emails are on unless the box is unticked.
+        const marketingOptIn = formData.get("marketing") === "on";
         const { data, error: signUpError } = await client.auth.signUp({
           email: submittedEmail,
           password,
           options: {
-            data: { full_name: fullName, company },
+            data: {
+              full_name: fullName,
+              company,
+              marketing_opt_in: marketingOptIn,
+            },
             emailRedirectTo: new URL(
               redirect ? `/account?redirect=${redirect}` : "/account",
               window.location.origin,
@@ -299,6 +306,7 @@ export function AccountPage({
                 </a>
               )}
               <MyOrders />
+              <MarketingPreference source="account" />
               <button className={button} disabled={busy} onClick={signOut}>
                 <LogOut className="me-2 h-4 w-4" />
                 {text("Sign out", "تسجيل الخروج")}
@@ -405,6 +413,20 @@ export function AccountPage({
                         className={input}
                         autoComplete="organization"
                       />
+                    </label>
+                    <label className="flex items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        name="marketing"
+                        defaultChecked
+                        className="mt-1 h-4 w-4"
+                      />
+                      <span>
+                        {text(
+                          "Send me occasional emails about new products and services. You can unsubscribe at any time.",
+                          "أرسلوا لي من حين لآخر رسائل عن المنتجات والخدمات الجديدة. يمكنني إلغاء الاشتراك في أي وقت.",
+                        )}
+                      </span>
                     </label>
                   </>
                 )}
@@ -668,6 +690,16 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
           text(
             "Contact, quote and checkout details stay in page memory for previews and are not submitted to an application API or stored in localStorage. Account email and password are processed by Supabase Auth; name and company are stored as account metadata. Auth sessions are persisted in this browser by Supabase, and verification and recovery emails are sent through the configured SMTP provider.",
             "تبقى بيانات التواصل وعرض السعر وإتمام الطلب في ذاكرة الصفحة للمعاينة ولا تُرسل إلى واجهة التطبيق أو تُحفظ في التخزين المحلي. تتم معالجة البريد وكلمة المرور عبر Supabase Auth، ويُحفظ الاسم والشركة ضمن بيانات الحساب. يحفظ Supabase جلسة الدخول في هذا المتصفح، وتُرسل رسائل التوثيق واستعادة الحساب عبر مزود SMTP المُهيأ.",
+          ),
+        ],
+        [
+          text(
+            "Customer records & news emails",
+            "سجلات العملاء ورسائل الأخبار",
+          ),
+          text(
+            "When you create an account, place an order or request a quote, we keep one customer record with the details you gave us (name, email, phone, company, city, language) and a summary of your orders and requests, so our team can serve you. If you have ordered before and not for a while, we may send an occasional news email (at most once every 6 months). You can say no when signing up, change it in your account or at checkout, or use the unsubscribe link in any such email; order and delivery emails are not affected.",
+            "عند إنشاء حساب أو تقديم طلب أو طلب عرض سعر، نحتفظ بسجل واحد للعميل يتضمن البيانات التي قدمتها (الاسم والبريد والهاتف والشركة والمدينة واللغة) وملخصاً لطلباتك، ليتمكن فريقنا من خدمتك. إذا سبق لك الطلب ولم تطلب منذ فترة، قد نرسل لك رسالة أخبار من حين لآخر (مرة كل 6 أشهر على الأكثر). يمكنك الرفض عند التسجيل، أو تغيير ذلك من حسابك أو عند إتمام الطلب، أو استخدام رابط إلغاء الاشتراك في أي رسالة من هذا النوع؛ ولا يؤثر ذلك على رسائل الطلبات والتوصيل.",
           ),
         ],
         [

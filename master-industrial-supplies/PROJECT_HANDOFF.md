@@ -1,6 +1,6 @@
 # Master Industrial Supplies - Project Handoff
 
-Updated: 2026-12-17
+Updated: 2026-12-18
 
 This document is a continuity note for anyone continuing work in this project,
 including another AI assistant. Read it alongside `README.md` and `AGENTS.md`.
@@ -895,6 +895,77 @@ the section is on the home page; a rare pop-up invites delivered customers who h
   products archived; Vercel Pro; consider Supabase Pro; Production env vars; remove the
   Ignored Build Step; first production deploy; test signup, password reset and an order
   email on https://masteris.ly. Later, DMARC can move from `p=none` to `p=quarantine`.
+
+## Customer contacts and win-back email (2026-12-18, branch `claude/customers-winback`)
+
+Owner's choices: one contact per person built from accounts, orders and quote requests (guests who
+only asked for a quote are listed but never get the win-back email); win-back email after **90
+days** without an order, at most **once every 6 months**; **opt-out** consent model (box ticked by
+default at sign-up/checkout, editable in the account page, unsubscribe link in every marketing
+email); no discount; campaign **starts switched off**.
+
+- **Database** (`supabase/migrations/20261218090000_customer_contacts_winback.sql`):
+  - `public.customer_contacts`: one row per lower-case email, linked to the account
+    (`customer_id`, set null if the account is deleted). Name, phone, company, city, language,
+    first source (`account | order | quote`), staff `notes` (≤ 4000) and `tags` (≤ 20 × 40 chars),
+    `marketing_opt_out` (+ `_at`, `_source`: signup, account, checkout, unsubscribe_link, admin),
+    a private 64-hex `unsubscribe_token`, `first_seen_at`, `last_activity_at`. Kept up to date by
+    triggers: confirmed `auth.users` rows (name/company/`preferred_lang` fill blanks; email
+    changes follow; the sign-up metadata `marketing_opt_in = false` records an opt-out; errors only
+    raise a warning so sign-up never breaks), `orders` and `quote_requests` inserts (newest details
+    win), `store_reviews` / `order_surveys` answers (activity only). Existing data is backfilled.
+    Order counts, money collected, first/last order, quotes, review and survey ratings are computed
+    live by `admin_list_contacts`, so they never go stale.
+  - `public.marketing_emails`: outbox (`pending → sending → sent | failed | skipped` with
+    `skip_reason`), ≤ 5 attempts.
+  - `app_private.marketing_settings` (one row): `winback_enabled` (false), `winback_after`
+    (90 days), `winback_repeat` (6 months), `daily_cap` (50).
+  - Rules (`app_private.winback_candidates`): account + ≥ 1 delivered order + no order (any status)
+    in 90 days + no placed/shipped order + not unsubscribed + not active staff + no win-back email
+    in 6 months. `queue_winback_emails` (service_role) queues only while switched on, 09:00-17:59
+    Africa/Tripoli, never on Friday, ≤ 50 per 24 h.
+    `claim_marketing_email` re-checks everything at send time and marks the job `skipped`
+    otherwise. Switching off, unsubscribing (any way) cancels unsent emails.
+  - RLS on both tables (admins read only); no writes except through functions. Admin functions
+    (re-check the role): `admin_list_contacts(search, filter, limit ≤ 5000, offset)`,
+    `admin_update_contact(id, notes, tags)`, `admin_unsubscribe_contact(id)` (admins can record an
+    opt-out but never re-subscribe), `admin_winback_overview()`, `admin_set_winback_enabled(bool)`.
+    Customer: `my_marketing_preference()`, `set_my_marketing_preference(bool, 'account'|'checkout')`.
+    Anyone with the email link: `unsubscribe_marketing(token)` (returns a masked email) and
+    `resubscribe_marketing(token)` (undo). service_role only: `queue_winback_emails`,
+    `claim_due_marketing_emails`, `claim_marketing_email`, `complete_marketing_email`.
+  - pg_cron job `mis-dispatch-marketing-emails` (`17 * * * *`) → `app_private.dispatch_marketing_emails()`
+    → POST `/dispatch-marketing-emails` with the same Vault secrets (`mis_functions_url`,
+    `mis_dispatch_secret`) as the order dispatcher.
+  - Rollback: `supabase/rollback/20261218090000_customer_contacts_winback.rollback.sql` (refuses if
+    an email was sent or a contact has notes, tags or an opt-out).
+- **Edge Functions** (both `verify_jwt = false`; no new secrets — they reuse `DISPATCH_SECRET`,
+  `RESEND_API_KEY`, `ORDER_EMAIL_FROM`, `ORDER_EMAIL_REPLY_TO`, `PUBLIC_SITE_URL`):
+  - `dispatch-marketing-emails`: secret-checked like the order dispatcher; queues then sends due
+    jobs. Without Resend configured it queues nothing.
+  - `marketing-unsubscribe`: POST `?token=` — the RFC 8058 one-click target of the
+    `List-Unsubscribe` / `List-Unsubscribe-Post` headers (mail apps' "Unsubscribe" button).
+  - Email (`_shared/marketing-email.ts`): EN/AR by the contact's language, escaped HTML,
+    "It's been a while" + links to `/shop` and `/quote`, reply-to contact@, footer with the
+    `/unsubscribe?token=` link; Idempotency-Key `marketing-winback/<id>`; never sent without a valid
+    token. `createResendSender` now passes optional extra `headers`.
+- **Frontend:** `/admin` → **Customers** tab (`src/features/customers/CustomersAdmin.tsx`):
+  Contacts (search, filters All / Customers / Quote requests only / Accounts without order /
+  Inactive (win-back ready) / Unsubscribed, 50 per page, detail with notes/tags and "Record
+  unsubscribe request", **Export CSV** of the whole filtered list — UTF-8 BOM, formula cells
+  neutralized) and **Win-back email** (rules, ON/OFF switch with confirmation, counters, last 100
+  emails with skip reasons). `/unsubscribe?token=` (`UnsubscribePage.tsx`): unsubscribes on
+  opening (no sign-in), shows a masked email in the contact's language, "Undo". Sign-up form
+  checkbox (metadata `marketing_opt_in`), account page and checkout checkbox
+  (`MarketingPreference.tsx`, saved on change). Privacy page: new "Customer records & news emails".
+- **Tests:** pgTAP `supabase/tests/customer_contacts_winback.test.sql` (86); `catalog_foundation`
+  allowlists (tests 50, 51) include the new functions. Vitest `src/test/marketing-email.test.ts`
+  (15) and `src/test/customers.test.tsx` (13). Local PostgreSQL 16.15 with the stub: all 9 suites
+  pass; rollback and backfill checked.
+- **Important while the site is private:** the `/unsubscribe` page is behind Vercel
+  Authentication, so customers could only unsubscribe with their mail app's button (the Edge
+  Function) or by replying. Keep the campaign **off** until masteris.ly is public.
+- **Hosted rollout:** not done yet (needs the owner's approval).
 
 ## Not implemented yet
 

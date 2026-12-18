@@ -1070,7 +1070,15 @@ not in the code).
   addresses, "Send last month's report now", last 12 report emails.
 - **Tests:** pgTAP `report_email.test.sql` (30); allowlists updated. Vitest
   `src/test/report-email.test.tsx` (10). Local: 11 pgTAP suites pass; Vitest 279/279; build passes.
-- **Hosted rollout:** not done yet (needs the owner's approval).
+- **Hosted rollout (2026-12-18, approved by the owner):** history guard (15 versions ending at
+  `20261219090000`); dry runs with a final RAISE: `report_email` 30/30, `reports` 39/39,
+  `catalog_foundation` 48/53 (same 5 known TEST-data failures; allowlists pass). Applied in one
+  transaction and recorded as `20261220090000 monthly_report_email`. Verified RLS (admin read
+  policy), no anon access, queue is service_role only, cron `mis-dispatch-report-emails`
+  (`41 * * * *`). Settings set at the owner's request: ON, one recipient (the owner's IT address;
+  see /admin → Reports). Edge Function `dispatch-report-emails` v1 deployed (401 without the
+  secret). A November 2026 report was sent on request and delivered (Resend `delivered`).
+  First automatic report: 1 January 2027 (December).
 
 ## Not implemented yet
 

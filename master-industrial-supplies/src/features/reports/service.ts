@@ -318,3 +318,88 @@ export async function logSearch(
     // Ignored on purpose.
   }
 }
+
+// ---------------------------------------------------------------- monthly report email
+
+export type ReportEmailRow = {
+  id: string;
+  period_start: string;
+  manual: boolean;
+  status: "pending" | "sending" | "sent" | "failed";
+  recipients: string[];
+  created_at: string;
+  sent_at: string | null;
+  attempts: number;
+  last_error: string | null;
+};
+
+export type ReportEmailSettings = {
+  enabled: boolean;
+  recipients: string[];
+  recent: ReportEmailRow[];
+};
+
+export type ReportEmailApi = {
+  settings: () => Promise<ReportEmailSettings>;
+  save: (enabled: boolean, recipients: string[]) => Promise<void>;
+  sendNow: () => Promise<void>;
+};
+
+const strList = (v: unknown) =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+export function parseReportEmailSettings(data: unknown): ReportEmailSettings {
+  const root = obj(data);
+  return {
+    enabled: root["enabled"] === true,
+    recipients: strList(root["recipients"]),
+    recent: arr(root["recent"]).map((x) => ({
+      id: str(x["id"]),
+      period_start: str(x["period_start"]),
+      manual: x["manual"] === true,
+      status: (["pending", "sending", "sent", "failed"].includes(
+        str(x["status"]),
+      )
+        ? x["status"]
+        : "pending") as ReportEmailRow["status"],
+      recipients: strList(x["recipients"]),
+      created_at: str(x["created_at"]),
+      sent_at: typeof x["sent_at"] === "string" ? x["sent_at"] : null,
+      attempts: num(x["attempts"]),
+      last_error: typeof x["last_error"] === "string" ? x["last_error"] : null,
+    })),
+  };
+}
+
+/** "a@x.ly, b@y.ly" or one per line -> trimmed, lower-cased, unique addresses. */
+export function parseRecipients(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\s,;]+/)
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function supabaseReportEmailApi(client: SupabaseClient): ReportEmailApi {
+  return {
+    async settings() {
+      const { data, error } = await client.rpc("admin_report_email_settings");
+      if (error) throw new Error(error.message);
+      return parseReportEmailSettings(data);
+    },
+    async save(enabled, recipients) {
+      const { error } = await client.rpc("admin_set_report_email", {
+        p_enabled: enabled,
+        p_recipients: recipients,
+      });
+      if (error) throw new Error(error.message);
+    },
+    async sendNow() {
+      const { error } = await client.rpc("admin_send_report_now");
+      if (error) throw new Error(error.message);
+    },
+  };
+}

@@ -2,12 +2,14 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Money, button, useText } from "@/features/store/ui";
 import { useStore } from "@/features/store/state";
+import { ReportEmailPanel } from "./ReportEmailPanel";
 import {
   change,
   presetRange,
   winRate,
   type PeriodPreset,
   type Report,
+  type ReportEmailApi,
   type ReportsApi,
   type SeriesPoint,
 } from "./service";
@@ -18,9 +20,12 @@ import {
 
 export function ReportsAdmin({
   api,
+  emailApi,
   today,
 }: {
   api: ReportsApi;
+  /** Monthly report email settings (omitted in tests that don't need it). */
+  emailApi?: ReportEmailApi | undefined;
   /** Injectable for tests. */
   today?: Date;
 }) {
@@ -41,6 +46,7 @@ export function ReportsAdmin({
   ];
   return (
     <div className="space-y-6">
+      {emailApi && <ReportEmailPanel api={emailApi} />}
       <div
         className="flex flex-wrap gap-2"
         role="group"

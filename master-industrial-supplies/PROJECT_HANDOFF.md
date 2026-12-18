@@ -1041,6 +1041,37 @@ at launch); no weekly summary email.
 - Requires Web Analytics to be enabled on the Vercel project (owner approval). While the site is
   behind Vercel Authentication, only signed-in viewers are counted. Free-plan event limits apply.
 
+## Monthly report email (2026-12-20, branch `claude/monthly-report`)
+
+Owner's request: a monthly report email to the owner (address saved in the database settings,
+not in the code).
+
+- **Database** (`supabase/migrations/20261220090000_monthly_report_email.sql`):
+  - `app_private.build_report(from, to)`: the report document, moved out of `admin_reports` (which
+    now only checks the admin role and calls it), so the email and the Reports tab match.
+  - `app_private.report_settings` (one row): `monthly_enabled` (default false), `recipients`
+    (≤ 5). `public.report_emails` outbox (`period_start` = first day of the month; one automatic
+    row per month via a partial unique index; `manual` rows from "send now"; ≤ 5 attempts).
+  - `queue_monthly_report(p_now)` (service_role): last month's report, from the 1st at 08:00
+    Africa/Tripoli until the 7th. `claim_due_report_emails`, `claim_report_email` (returns the
+    recipients and `build_report` of that month), `complete_report_email` (service_role).
+  - Admin (re-check the role): `admin_report_email_settings()`, `admin_set_report_email(enabled,
+    recipients[])` (trimmed, lower-cased, de-duplicated, ≤ 5; `recipients_required` to switch on),
+    `admin_send_report_now()` (last month, ≤ 3 per hour).
+  - pg_cron `mis-dispatch-report-emails` (`41 * * * *`) → `app_private.dispatch_report_emails()`
+    → `/dispatch-report-emails` (same Vault secrets as the other dispatchers).
+  - Rollback: `supabase/rollback/20261220090000_monthly_report_email.rollback.sql`.
+- **Edge Function** `dispatch-report-emails` (`verify_jwt = false`, `DISPATCH_SECRET`):
+  `_shared/report-handler.ts` + `_shared/report-email.ts` (English, escaped; sales with
+  month-on-month change, best sellers, stock alerts, customers and quotes, searches that found
+  nothing, link to /admin; customer emails are not included). `createResendSender` now accepts
+  several recipients.
+- **Frontend:** /admin → Reports → "Monthly report email" panel (`ReportEmailPanel.tsx`): switch,
+  addresses, "Send last month's report now", last 12 report emails.
+- **Tests:** pgTAP `report_email.test.sql` (30); allowlists updated. Vitest
+  `src/test/report-email.test.tsx` (10). Local: 11 pgTAP suites pass; Vitest 279/279; build passes.
+- **Hosted rollout:** not done yet (needs the owner's approval).
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery

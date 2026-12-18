@@ -965,7 +965,27 @@ email); no discount; campaign **starts switched off**.
 - **Important while the site is private:** the `/unsubscribe` page is behind Vercel
   Authentication, so customers could only unsubscribe with their mail app's button (the Edge
   Function) or by replying. Keep the campaign **off** until masteris.ly is public.
-- **Hosted rollout:** not done yet (needs the owner's approval).
+- **Hosted rollout (2026-12-18, approved by the owner)**, through the Management API:
+  - History guard: 13 versions ending at `20261217090000`; no `customer_contacts`.
+  - Dry runs (migration + suite in one batch, TAP lines in a temp table, final RAISE; nothing
+    persisted): `customer_contacts_winback` 86/86 (the `auth.users` trigger works on hosted);
+    `catalog_foundation` 48/53 with the same 5 known TEST-data failures (30, 31, 35, 48, 49); the
+    allowlist tests 50/51 pass. The dry runs advanced the order and quote number sequences.
+  - Applied in one transaction (with the guard) and recorded as
+    `20261218090000 customer_contacts_winback`.
+  - Verified: RLS on both tables with one admin read policy each; anon has no table rights;
+    authenticated only SELECT (RLS: admins); anon can execute exactly `get_order_survey`,
+    `list_store_reviews`, `resubscribe_marketing`, `submit_order_survey`, `submit_quote_request`,
+    `unsubscribe_marketing`; queue/claim/complete only service_role; cron jobs
+    `mis-dispatch-order-emails` and `mis-dispatch-marketing-emails` (`17 * * * *`); campaign OFF;
+    backfill created 4 contacts (the TEST accounts; the one quote belongs to an account); 0
+    marketing emails; pgTAP not left installed.
+  - Edge Functions deployed (`verify_jwt = false`): `dispatch-marketing-emails` v1,
+    `marketing-unsubscribe` v1. Smoke tests: dispatcher 401 without or with a wrong secret;
+    unsubscribe 400 for a malformed token, 404 for an unknown one; one manual
+    `app_private.dispatch_marketing_emails()` call got 200 `{queued: 0, due: 0}`.
+  - Not done: merging into `main` (the admin tab and pages reach masteris.ly only after a merge);
+    no win-back email has been sent on hosted.
 
 ## Not implemented yet
 

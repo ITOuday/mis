@@ -14,6 +14,8 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { Analytics } from "@vercel/analytics/react";
+import { analyticsBeforeSend } from "../lib/analytics";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -153,6 +155,10 @@ function RootComponent() {
           <Outlet />
           <ReviewPromptMount />
         </AuthProvider>
+        <Analytics
+          mode={import.meta.env.PROD ? "production" : "development"}
+          beforeSend={analyticsBeforeSend}
+        />
       </StoreProvider>
     </QueryClientProvider>
   );

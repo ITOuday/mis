@@ -1019,7 +1019,15 @@ at launch); no weekly summary email.
   never falls in the tested period); `catalog_foundation` allowlists include `admin_reports` and
   `log_search`. Vitest `src/test/reports.test.tsx` (9). Local: all 10 pgTAP suites pass; Vitest
   266/266; typecheck and build pass. Screens checked at 1280 px and 390 px (no sideways scroll).
-- **Hosted rollout:** not done yet (needs the owner's approval).
+- **Hosted rollout (2026-12-19, approved by the owner):** history guard (14 versions ending at
+  `20261218090000`); dry runs with a final RAISE (nothing persisted): `reports` 39/39,
+  `catalog_foundation` 48/53 with the same 5 known TEST-data failures and allowlists 50/51
+  passing; applied in one transaction and recorded as `20261219090000 reports`. Verified: RLS on
+  `search_log` with one admin read policy; anon/authenticated have no insert or (anon) select
+  rights; anon can execute exactly `get_order_survey`, `list_store_reviews`, `log_search`,
+  `resubscribe_marketing`, `submit_order_survey`, `submit_quote_request`,
+  `unsubscribe_marketing`; anon cannot run `admin_reports`; 0 rows; pgTAP not left installed.
+  Merged into `main` the same day.
 
 ## Not implemented yet
 

@@ -1,6 +1,6 @@
 # Master Industrial Supplies - Project Handoff
 
-Updated: 2026-12-19
+Updated: 2026-12-18
 
 This document is a continuity note for anyone continuing work in this project,
 including another AI assistant. Read it alongside `README.md` and `AGENTS.md`.
@@ -896,7 +896,57 @@ the section is on the home page; a rare pop-up invites delivered customers who h
   Ignored Build Step; first production deploy; test signup, password reset and an order
   email on https://masteris.ly. Later, DMARC can move from `p=none` to `p=quarantine`.
 
-## Customer contacts and win-back email (2026-12-18, branch `claude/customers-winback`)
+## Work on 2026-12-18 — summary
+
+Everything below was done on 2026-12-18 and is live on `main` (masteris.ly, still private behind
+Vercel Authentication). Details are in the sections that follow.
+
+| PR | What | Production changes (all approved by the owner) |
+|---|---|---|
+| #16 | Customer contacts (CRM) + win-back email | migration `20261218090000`; Edge Functions `dispatch-marketing-emails`, `marketing-unsubscribe`; cron `mis-dispatch-marketing-emails` |
+| #17 | Reports tab (basic BI) + anonymous search log | migration `20261219090000` |
+| #18 | Vercel Web Analytics | Web Analytics enabled on the Vercel project |
+| #19 | Monthly report email | migration `20261220090000`; Edge Function `dispatch-report-emails`; cron `mis-dispatch-report-emails`; report settings ON with one recipient (the owner's IT address) |
+| #20 | Branded email design with the MIS logo | the 9 email-sending Edge Functions re-deployed |
+
+Migration version numbers are sequence labels; all three were applied on 2026-12-18. Each
+followed the usual rollout: history guard, dry run ending in a RAISE (pgTAP captured), apply in
+one transaction, record in `supabase_migrations.schema_migrations`, verify.
+
+Owner decisions taken today:
+- **Contacts:** one contact per person from accounts, orders and quote requests; guests who only
+  asked for a quote are listed but never get the win-back email.
+- **Win-back email:** after 90 days without an order, at most once every 6 months, never with an
+  open order; no discount; **opt-out** consent (box ticked by default at sign-up and checkout,
+  editable in the account page, one-click unsubscribe). The campaign is **OFF** and should stay
+  off until masteris.ly is public (the `/unsubscribe` page is behind the Vercel login).
+- **Reports:** sales, products & stock, customers & quotes, website searches. No weekly email.
+- **Visitor statistics:** Vercel Web Analytics (cookie-free), viewed in the Vercel dashboard.
+- **Cookies:** keep essential cookies only (language cookie; cart and sign-in are in browser
+  storage); no tracking or advertising cookies, so no consent banner. Revisit only if paid ads
+  (Meta/Google) are started, together with a consent banner and a privacy page update.
+- **Monthly report email:** on the 1st of each month after 08:00 Libya time to the owner's IT
+  address (stored in the database settings, editable in /admin → Reports).
+- **Email design:** shared branded layout with the logo on a white header. A transparent logo was
+  tried and **declined** (black lettering becomes hard to read in phone dark mode).
+
+Emails sent today (all delivered according to Resend):
+- a test win-back email to the owner's account email (Gmail filed it outside the inbox at first;
+  the owner found it with `in:anywhere from:orders@masteris.ly`; Resend DKIM/SPF verified);
+- the November 2026 monthly report, sent on request;
+- five `[SAMPLE]` emails in the new design (order confirmation, Arabic shipping notice, quote,
+  win-back, monthly report) to the owner's IT address.
+
+Tests at the end of the day: 11 pgTAP suites pass on local PostgreSQL 16 with the stub (new:
+`customer_contacts_winback` 86, `reports` 39, `report_email` 30); Vitest 284/284; typecheck and
+build pass. `npm run lint` still reports pre-existing problems in files not touched today
+(e.g. `src/components/ui/`); every file changed today lints clean.
+
+Before launch (related to today's work): make masteris.ly public, then switch the win-back
+campaign on if wanted; upgrade Vercel to Pro (Web Analytics free-plan limit, commercial use);
+consider moving DMARC from `p=none` to `p=quarantine` after some weeks of normal sending.
+
+## Customer contacts and win-back email (2026-12-18, PR #16)
 
 Owner's choices: one contact per person built from accounts, orders and quote requests (guests who
 only asked for a quote are listed but never get the win-back email); win-back email after **90
@@ -984,10 +1034,10 @@ email); no discount; campaign **starts switched off**.
     `marketing-unsubscribe` v1. Smoke tests: dispatcher 401 without or with a wrong secret;
     unsubscribe 400 for a malformed token, 404 for an unknown one; one manual
     `app_private.dispatch_marketing_emails()` call got 200 `{queued: 0, due: 0}`.
-  - Not done: merging into `main` (the admin tab and pages reach masteris.ly only after a merge);
-    no win-back email has been sent on hosted.
+  - Merged into `main` as PR #16 (production deploy succeeded). The campaign is OFF: no win-back
+    email has been sent by the campaign. One test win-back email was sent by hand to the owner.
 
-## Reports / basic BI (2026-12-19, branch `claude/reports`)
+## Reports / basic BI (2026-12-18, PR #17)
 
 Owner's choices: a **Reports** tab in /admin with sales, products & stock, customers & quotes and
 website searches; no visitor analytics for now (site is private; Vercel Web Analytics can be added
@@ -1019,7 +1069,7 @@ at launch); no weekly summary email.
   never falls in the tested period); `catalog_foundation` allowlists include `admin_reports` and
   `log_search`. Vitest `src/test/reports.test.tsx` (9). Local: all 10 pgTAP suites pass; Vitest
   266/266; typecheck and build pass. Screens checked at 1280 px and 390 px (no sideways scroll).
-- **Hosted rollout (2026-12-19, approved by the owner):** history guard (14 versions ending at
+- **Hosted rollout (2026-12-18, approved by the owner):** history guard (14 versions ending at
   `20261218090000`); dry runs with a final RAISE (nothing persisted): `reports` 39/39,
   `catalog_foundation` 48/53 with the same 5 known TEST-data failures and allowlists 50/51
   passing; applied in one transaction and recorded as `20261219090000 reports`. Verified: RLS on
@@ -1027,9 +1077,9 @@ at launch); no weekly summary email.
   rights; anon can execute exactly `get_order_survey`, `list_store_reviews`, `log_search`,
   `resubscribe_marketing`, `submit_order_survey`, `submit_quote_request`,
   `unsubscribe_marketing`; anon cannot run `admin_reports`; 0 rows; pgTAP not left installed.
-  Merged into `main` the same day.
+  Merged into `main` as PR #17 the same day.
 
-## Vercel Web Analytics (2026-12-19, branch `claude/web-analytics`)
+## Vercel Web Analytics (2026-12-18, PR #18)
 
 - `@vercel/analytics` (React `<Analytics />` in `src/routes/__root.tsx`, `mode` production only in
   production builds). Cookie-free, aggregated page views: pages, referrers, countries, device,
@@ -1038,10 +1088,11 @@ at launch); no weekly summary email.
   `token` parameter (survey and unsubscribe links) is removed before sending. Tests:
   `src/test/analytics.test.ts` (3).
 - Privacy page: new "Visitor statistics" section (the old "no analytics" sentence was removed).
-- Requires Web Analytics to be enabled on the Vercel project (owner approval). While the site is
-  behind Vercel Authentication, only signed-in viewers are counted. Free-plan event limits apply.
+- Web Analytics was enabled on the Vercel project on 2026-12-18 with the owner's approval
+  (`webAnalytics.enabledAt` set; Deployment Protection unchanged). While the site is behind
+  Vercel Authentication, only signed-in viewers are counted. Free-plan event limits apply.
 
-## Monthly report email (2026-12-20, branch `claude/monthly-report`)
+## Monthly report email (2026-12-18, PR #19)
 
 Owner's request: a monthly report email to the owner (address saved in the database settings,
 not in the code).
@@ -1080,7 +1131,7 @@ not in the code).
   secret). A November 2026 report was sent on request and delivered (Resend `delivered`).
   First automatic report: 1 January 2027 (December).
 
-## Email design (2026-12-18, branch `claude/email-design`)
+## Email design (2026-12-18, PR #20)
 
 - One shared look for every email (`supabase/functions/_shared/email-layout.ts`): logo header
   with a red bar (#C50516), title, content, red "bulletproof" buttons, grey info boxes, a dark
@@ -1097,7 +1148,15 @@ not in the code).
   versions are unchanged.
 - Tests: `src/test/email-layout.test.ts` (5); existing email tests pass. Previews checked at
   680 px and 390 px (no sideways scroll), English and Arabic.
-- Deployment: every Edge Function that sends email must be redeployed to use it.
+- Deployed 2026-12-18 with the owner's approval: `send-order-confirmation` v8, `ship-order` v8,
+  `deliver-order` v4, `cancel-order` v3, `record-failed-delivery` v3, `review-quote` v3,
+  `dispatch-order-emails` v4, `dispatch-marketing-emails` v2, `dispatch-report-emails` v2
+  (`verify_jwt` unchanged: on for the user-called functions, off for the three dispatchers and
+  `marketing-unsubscribe`). Checks: the three dispatchers answered 200 when called by their
+  scheduled database functions; `ship-order` and `review-quote` answer 401 without a token.
+  `marketing-unsubscribe` sends no email and was not re-deployed.
+- When changing any file in `supabase/functions/_shared/`, re-deploy every function that imports
+  it, or the live emails keep the old version.
 
 ## Not implemented yet
 
@@ -1106,12 +1165,14 @@ not in the code).
   order total; a delivery fee would need its own column and admin input.
 - Refunds (not needed while payment is cash on delivery) and customer-initiated cancellation
   (customers ask the team; an admin cancels).
-- Survey results report for admins (answers are stored in
-  `public.order_surveys`; admins can read them via the API or SQL editor).
+- A detailed survey answers list for admins (the Reports tab and monthly email show the average
+  and count; individual answers and comments are in `public.order_surveys`, readable via SQL).
 - Supabase Realtime. Storefront display of product images (signed URLs).
-- Production hosting: Vercel previews work (see "Vercel preview hosting"). The domain
-  masteris.ly is attached and `PUBLIC_SITE_URL` is set (see "Domain, DNS and email"), but
-  production builds and Production env vars are intentionally not set up yet.
+- Public launch: masteris.ly builds and deploys from `main`, but stays private behind Vercel
+  Authentication (see "Private live site on masteris.ly"). Opening it to the public is the
+  owner's decision.
+- Visitor statistics inside /admin (they are only in the Vercel dashboard); tracking or
+  advertising cookies (deliberately not used).
 
 ## Validation history
 
@@ -1123,6 +1184,9 @@ not in the code).
   table was then removed and its removal confirmed.
 - The latest redirect change was verified with `supabase config diff`; it
   showed no remaining declared config drift.
+- 2026-12-18: 11 pgTAP suites pass locally (and the new suites also passed in hosted dry runs);
+  Vitest 284/284; typecheck and production build pass; each production deploy of PRs #16-#20
+  reported success on the merge commit.
 
 ## Continuation cautions
 

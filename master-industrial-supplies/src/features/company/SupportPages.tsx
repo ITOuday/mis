@@ -703,6 +703,13 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
           ),
         ],
         [
+          text("Search statistics", "إحصاءات البحث"),
+          text(
+            "When you search the shop, we record the search words, the number of products found and the page language, without your name, account, IP address or any other identifier, to learn which products customers look for. These records are kept for about 13 months.",
+            "عند البحث في المتجر نسجل كلمات البحث وعدد المنتجات التي وُجدت ولغة الصفحة، دون اسمك أو حسابك أو عنوان IP أو أي معرّف آخر، لمعرفة المنتجات التي يبحث عنها العملاء. تُحفظ هذه السجلات نحو 13 شهراً.",
+          ),
+        ],
+        [
           text("External resources & hosting", "الموارد الخارجية والاستضافة"),
           text(
             "The site loads Google Fonts and may load a remotely hosted logo. Those providers and the hosting platform receive normal network request information such as IP addresses. Their own policies and platform settings also apply.",

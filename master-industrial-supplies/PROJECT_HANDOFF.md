@@ -1,6 +1,6 @@
 # Master Industrial Supplies - Project Handoff
 
-Updated: 2026-12-18
+Updated: 2026-12-19
 
 This document is a continuity note for anyone continuing work in this project,
 including another AI assistant. Read it alongside `README.md` and `AGENTS.md`.
@@ -986,6 +986,40 @@ email); no discount; campaign **starts switched off**.
     `app_private.dispatch_marketing_emails()` call got 200 `{queued: 0, due: 0}`.
   - Not done: merging into `main` (the admin tab and pages reach masteris.ly only after a merge);
     no win-back email has been sent on hosted.
+
+## Reports / basic BI (2026-12-19, branch `claude/reports`)
+
+Owner's choices: a **Reports** tab in /admin with sales, products & stock, customers & quotes and
+website searches; no visitor analytics for now (site is private; Vercel Web Analytics can be added
+at launch); no weekly summary email.
+
+- **Database** (`supabase/migrations/20261219090000_reports.sql`):
+  - `public.search_log` (id, normalized `query` 2-100 chars, `results`, `locale`, `searched_at`):
+    anonymous on purpose (no user, IP or session). RLS on, admins read; no direct writes.
+    `log_search(query, results, locale)` (anon + authenticated, SECURITY DEFINER) ignores text
+    shorter than 2 characters and floods (> 300 searches site-wide in the last minute), and now
+    and then deletes rows older than 400 days.
+  - `admin_reports(p_from date, p_to date)` (authenticated, SECURITY DEFINER, re-checks admin;
+    `invalid_period` if inverted or > 3 years): one JSON with `period` (+ the previous period of
+    the same length), `sales` (orders, order value, cash collected by payment date, average,
+    items, delivered, cancelled + reasons, failed deliveries, open orders now, per-day or (> 62
+    days) per-month series, top 10 cities), `products` (top 10 by quantity and value, products
+    sold vs active, up to 20 active products without a sale, low/out-of-stock alerts now),
+    `customers` (buyers, new vs returning, new contacts by source, top 10 customers, quotes
+    received/open/won/lost/no response/spam, average hours to review, waiting now, survey and
+    review averages) and `searches` (total, distinct terms, no-result count, top 20 terms, top 20
+    terms with no result). Cancelled orders never count as sales. Days are Africa/Tripoli.
+  - Rollback: `supabase/rollback/20261219090000_reports.rollback.sql`.
+- **Frontend:** `src/features/reports/` — `ReportsAdmin.tsx` (period buttons: last 7/30/90 days,
+  this year, last year; summary cards with % change; order-value bar chart with hover numbers and
+  a table view; tables) and `service.ts` (parsing, `presetRange`, `change`, `winRate`,
+  `logSearch`). `/admin` shows a Reports tab to admins. `CatalogPage` logs each search (`q`) once
+  with its result count; errors are ignored. Privacy page: new "Search statistics" section.
+- **Tests:** pgTAP `supabase/tests/reports.test.sql` (39; fixtures dated March 2020 so real data
+  never falls in the tested period); `catalog_foundation` allowlists include `admin_reports` and
+  `log_search`. Vitest `src/test/reports.test.tsx` (9). Local: all 10 pgTAP suites pass; Vitest
+  266/266; typecheck and build pass. Screens checked at 1280 px and 390 px (no sideways scroll).
+- **Hosted rollout:** not done yet (needs the owner's approval).
 
 ## Not implemented yet
 

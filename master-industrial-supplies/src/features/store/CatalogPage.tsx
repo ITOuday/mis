@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { AuthContext } from "@/features/auth/context";
+import { logSearch } from "@/features/reports/service";
 import { catalogService, type CatalogQuery } from "./catalog";
 import { pageWindow } from "./pagination";
 import { useStore } from "./state";
@@ -141,6 +143,17 @@ export function CatalogPage({
     // Keep showing the current products while the new filter loads.
     placeholderData: keepPreviousData,
   });
+  // Anonymous search statistics (search text and number of results only), once per search.
+  const auth = useContext(AuthContext);
+  const logged = useRef<string | null>(null);
+  useEffect(() => {
+    const q = query.q?.trim();
+    if (!q || !data || isPlaceholderData || !auth?.client) return;
+    const key = `${q.toLowerCase()}|${queryKey}`;
+    if (logged.current === key) return;
+    logged.current = key;
+    void logSearch(auth.client, q, data.length, lang);
+  }, [query.q, queryKey, data, isPlaceholderData, auth?.client, lang]);
   function apply(event: FormEvent<HTMLFormElement>) {
     if (!onApply) return;
     event.preventDefault();

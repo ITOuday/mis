@@ -12,6 +12,19 @@
 //     crash between "Resend accepted" and "marked sent".
 //   * The API key never appears in errors, logs or responses.
 
+import { esc } from "./escape.ts";
+import { LOGO_CONTENT_ID, LOGO_PNG_BASE64 } from "./email-logo.ts";
+import {
+  brand,
+  callout,
+  emailButton,
+  emailLayout,
+  infoBox,
+  note,
+  paragraph,
+  sectionHeading,
+} from "./email-layout.ts";
+
 export type OrderEmailKind =
   | "confirmation"
   | "shipped"
@@ -208,6 +221,19 @@ export function createResendSender(options: {
           text: email.text,
           ...(email.replyTo ? { reply_to: email.replyTo } : {}),
           ...(email.headers ? { headers: email.headers } : {}),
+          // The logo is an inline image (cid:) attached to every email that uses it.
+          ...(email.html.includes(`cid:${LOGO_CONTENT_ID}`)
+            ? {
+                attachments: [
+                  {
+                    filename: "mis-logo.png",
+                    content: LOGO_PNG_BASE64,
+                    content_type: "image/png",
+                    content_id: LOGO_CONTENT_ID,
+                  },
+                ],
+              }
+            : {}),
         }),
       });
     } catch (error) {
@@ -241,13 +267,7 @@ export function createResendSender(options: {
   };
 }
 
-export const esc = (value: unknown) =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+export { esc } from "./escape.ts";
 
 export function formatLyd(value: number | string, locale: Locale = "en") {
   const amount = Number(value);
@@ -453,16 +473,11 @@ export function renderOrderEmail(
 
   // Tracking details appear only when they exist; the URL is linked only if it is https.
   const tracking: string[] = [];
-  const trackingHtml: string[] = [];
   if (shipped && order.shipping_carrier) {
     tracking.push(`${t.carrier}: ${order.shipping_carrier}`);
-    trackingHtml.push(`${esc(t.carrier)}: ${esc(order.shipping_carrier)}`);
   }
   if (shipped && order.tracking_number) {
     tracking.push(`${t.tracking}: ${order.tracking_number}`);
-    trackingHtml.push(
-      `${esc(t.tracking)}: <strong>${esc(order.tracking_number)}</strong>`,
-    );
   }
   if (
     shipped &&
@@ -470,9 +485,6 @@ export function renderOrderEmail(
     /^https:\/\/\S+$/.test(order.tracking_url)
   ) {
     tracking.push(`${t.trackingLink}: ${order.tracking_url}`);
-    trackingHtml.push(
-      `<a href="${esc(order.tracking_url)}">${esc(t.trackingLink)}</a>`,
-    );
   }
 
   if (kind === "survey") {
@@ -489,15 +501,20 @@ export function renderOrderEmail(
       "",
       t.sign,
     ].join("\n");
-    const html = `<!doctype html>
-<html lang="${locale}" dir="${t.dir}"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:640px;margin:auto">
-<h1 style="font-size:20px">${esc(title)}</h1>
-<p>${esc(t.hello(order.contact_name))}</p>
-<p>${esc(intro)}</p>
-<p><a href="${esc(link)}" style="display:inline-block;background:#1f2933;color:#ffffff;padding:12px 20px;text-decoration:none;border-radius:4px">${esc(t.surveyButton)}</a></p>
-<p style="font-size:13px;color:#52606d">${esc(t.surveyOnce)}</p>
-<p>${esc(t.sign)}</p>
-</body></html>`;
+    const html = emailLayout({
+      locale,
+      preheader: intro,
+      eyebrow: `${locale === "ar" ? "الطلب" : "Order"} ${order.order_number}`,
+      title,
+      siteUrl: options.siteUrl || defaultSiteUrl,
+      bodyHtml: [
+        paragraph(t.hello(order.contact_name)),
+        paragraph(intro),
+        emailButton(link, t.surveyButton),
+        note(t.surveyOnce),
+        paragraph(t.sign, "font-weight:bold"),
+      ].join("\n"),
+    });
     return { subject, html, text };
   }
 
@@ -525,33 +542,57 @@ export function renderOrderEmail(
 
   const align = locale === "ar" ? "left" : "right";
   const start = locale === "ar" ? "right" : "left";
+  const cell = `padding:12px 8px;border-bottom:1px solid ${brand.line};vertical-align:top`;
+  const head = `padding:8px;border-bottom:2px solid ${brand.ink};font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:${brand.muted}`;
   const rows = order.items
     .map(
       (item) => `<tr>
-  <td style="padding:8px;border-bottom:1px solid #ddd;text-align:${start}">${esc(itemName(item))}<br><small>${esc(item.sku)}</small></td>
-  <td style="padding:8px;border-bottom:1px solid #ddd;text-align:center">${esc(item.quantity)}</td>
-  <td style="padding:8px;border-bottom:1px solid #ddd;text-align:${align}">${esc(money(item.unit_price_lyd))}</td>
-  <td style="padding:8px;border-bottom:1px solid #ddd;text-align:${align}">${esc(money(item.line_total_lyd))}</td>
+  <td style="${cell};text-align:${start}"><strong>${esc(itemName(item))}</strong><br><span style="font-size:13px;color:${brand.muted}">${esc(item.quantity)} × ${esc(money(item.unit_price_lyd))} · ${esc(item.sku)}</span></td>
+  <td style="${cell};text-align:${align};white-space:nowrap;font-weight:bold">${esc(money(item.line_total_lyd))}</td>
 </tr>`,
     )
     .join("\n");
-
-  const html = `<!doctype html>
-<html lang="${locale}" dir="${t.dir}"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:640px;margin:auto">
-<h1 style="font-size:20px">${esc(title)}</h1>
-<p>${esc(t.hello(order.contact_name))}</p>
-<p>${esc(intro)}</p>
-${paymentLine ? `<p><strong>${esc(paymentLine)}</strong></p>` : ""}
-${trackingHtml.length ? `<p>${trackingHtml.join("<br>")}</p>` : ""}
-<table style="width:100%;border-collapse:collapse;font-size:14px">
-<thead><tr><th style="text-align:${start}">${esc(t.product)}</th><th>${esc(t.qty)}</th><th style="text-align:${align}">${esc(t.unit)}</th><th style="text-align:${align}">${esc(t.total)}</th></tr></thead>
-<tbody>
+  const itemsTable = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:0 0 8px">
+<tr><td style="${head};text-align:${start}">${esc(t.product)}</td><td style="${head};text-align:${align}">${esc(t.total)}</td></tr>
 ${rows}
-</tbody></table>
-<p style="text-align:${align}">${esc(t.subtotal)}: <strong>${esc(money(order.subtotal_lyd))}</strong>${kind === "delivered" || kind === "cancelled" ? "" : `<br>${esc(t.extras)}`}</p>
-<p>${esc(t.delivery)}: ${esc(order.delivery_city)} — ${esc(order.delivery_address)}<br>${esc(t.phone)}: ${esc(order.contact_phone)}${order.company ? `<br>${esc(t.company)}: ${esc(order.company)}` : ""}</p>
-<p>${esc(t.sign)}</p>
-</body></html>`;
+<tr><td style="padding:12px 8px;text-align:${align};font-weight:bold">${esc(t.subtotal)}</td><td style="padding:12px 8px;text-align:${align};font-weight:bold;font-size:16px;white-space:nowrap">${esc(money(order.subtotal_lyd))}</td></tr>
+</table>`;
+  const trackingLinkOk =
+    shipped &&
+    !!order.tracking_url &&
+    /^https:\/\/\S+$/.test(order.tracking_url);
+  const trackingRows: Array<[string, string]> = [];
+  if (shipped && order.shipping_carrier)
+    trackingRows.push([t.carrier, order.shipping_carrier]);
+  if (shipped && order.tracking_number)
+    trackingRows.push([t.tracking, order.tracking_number]);
+  const deliveryRows: Array<[string, string]> = [
+    [t.delivery, `${order.delivery_city} — ${order.delivery_address}`],
+    [t.phone, order.contact_phone],
+    ...(order.company
+      ? ([[t.company, order.company]] as Array<[string, string]>)
+      : []),
+  ];
+  const html = emailLayout({
+    locale,
+    preheader: paymentLine ? `${intro} ${paymentLine}` : intro,
+    title,
+    siteUrl: options.siteUrl || defaultSiteUrl,
+    bodyHtml: [
+      paragraph(t.hello(order.contact_name)),
+      paragraph(intro),
+      paymentLine ? callout(paymentLine, locale) : "",
+      trackingRows.length ? infoBox(trackingRows, locale) : "",
+      trackingLinkOk ? emailButton(order.tracking_url!, t.trackingLink) : "",
+      itemsTable,
+      kind === "delivered" || kind === "cancelled" ? "" : note(t.extras),
+      sectionHeading(t.delivery),
+      infoBox(deliveryRows, locale),
+      paragraph(t.sign, "font-weight:bold"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
 
   return { subject, html, text };
 }

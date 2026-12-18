@@ -3,6 +3,13 @@
 // ended. All values are escaped; customer emails are not included (names/companies only).
 
 import {
+  brand,
+  emailButton,
+  emailLayout,
+  note,
+  sectionHeading,
+} from "./email-layout.ts";
+import {
   defaultSiteUrl,
   esc,
   type EmailSender,
@@ -224,37 +231,48 @@ export function renderReportEmail(
     "You receive this because your address is set in /admin → Reports. You can change or stop it there.",
   ].join("\n");
 
-  const td =
-    "padding:4px 8px;border-bottom:1px solid #e4e7eb;vertical-align:top";
-  const html = `<!doctype html>
-<html lang="en" dir="ltr"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:680px;margin:auto">
-<h1 style="font-size:20px">Monthly report — ${esc(month)}</h1>
-<p style="font-size:13px;color:#52606d">${esc(email.period_start)} to ${esc(email.period_end)} (Libya time). Cancelled orders are not counted in sales.</p>
-${sections
-  .map(
-    (sec) => `<h2 style="font-size:16px;margin-top:24px">${esc(sec.title)}</h2>
-${
-  sec.rows
-    ? `<table style="border-collapse:collapse;width:100%;font-size:14px">${sec.rows
-        .map(
-          ([l, v, n]) =>
-            `<tr><td style="${td};color:#52606d">${esc(l)}</td><td style="${td};font-weight:bold">${esc(v)}</td><td style="${td};font-size:12px;color:#52606d">${esc(n ?? "")}</td></tr>`,
-        )
-        .join("")}</table>`
-    : ""
-}
-${
-  sec.lines?.length
-    ? `<ul style="font-size:14px;padding-left:20px">${sec.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
-    : sec.rows
-      ? ""
-      : `<p style="font-size:14px;color:#52606d">None.</p>`
-}`,
-  )
-  .join("\n")}
-<p style="margin-top:24px"><a href="${esc(admin)}" style="display:inline-block;background:#1f2933;color:#ffffff;padding:12px 20px;text-decoration:none;border-radius:4px">Open the full reports</a></p>
-<p style="font-size:12px;color:#52606d">You receive this because your address is set in /admin → Reports. You can change or stop it there.</p>
-</body></html>`;
+  const td = `padding:10px 8px;border-bottom:1px solid ${brand.line};vertical-align:top`;
+  const salesRows = sections[0]!.rows ?? [];
+  const tile = ([label, value, change]: Row) =>
+    `<td width="50%" style="padding:6px;vertical-align:top"><div style="background:${brand.panel};padding:14px 16px;border-top:3px solid ${brand.red}"><div style="font-size:12px;color:${brand.muted}">${esc(label)}</div><div style="font-size:22px;font-weight:bold;color:${brand.ink};margin-top:4px">${esc(value)}</div><div style="font-size:12px;color:${brand.muted};margin-top:4px">${esc(change || " ")}</div></div></td>`;
+  const tiles = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px"><tr>${tile(salesRows[0]!)}${tile(salesRows[1]!)}</tr><tr>${tile(salesRows[2]!)}${tile(salesRows[3]!)}</tr></table>`;
+  const rowsTable = (rows: Row[]) =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:0 0 8px">${rows
+      .map(
+        ([l, v, n]) =>
+          `<tr><td style="${td};color:${brand.muted}">${esc(l)}</td><td style="${td};font-weight:bold;color:${brand.ink}">${esc(v)}${n ? `<br><span style="font-weight:normal;font-size:12px;color:${brand.muted}">${esc(n)}</span>` : ""}</td></tr>`,
+      )
+      .join("")}</table>`;
+  const list = (lines: string[]) =>
+    `<ul style="margin:0 0 8px;padding-left:20px;font-size:14px">${lines.map((l) => `<li style="margin:0 0 6px">${esc(l)}</li>`).join("")}</ul>`;
+  const bodyHtml = [
+    note(
+      `${email.period_start} to ${email.period_end} (Libya time). Cancelled orders are not counted in sales.`,
+    ),
+    tiles,
+    rowsTable(salesRows.slice(4)),
+    ...sections
+      .slice(1)
+      .map(
+        (sec) =>
+          sectionHeading(sec.title) +
+          (sec.rows ? rowsTable(sec.rows) : "") +
+          (sec.lines?.length ? list(sec.lines) : sec.rows ? "" : note("None.")),
+      ),
+    `<div style="height:8px"></div>`,
+    emailButton(admin, "Open the full reports"),
+  ].join("\n");
+  const html = emailLayout({
+    locale: "en",
+    preheader: `${month}: ${salesRows[0]![1]} orders, ${salesRows[1]![1]} order value.`,
+    eyebrow: "Monthly report",
+    title: month,
+    siteUrl: base,
+    bodyHtml,
+    footerExtraHtml: esc(
+      "You receive this because your address is set in /admin → Reports. You can change or stop it there.",
+    ),
+  });
   return { subject, html, text };
 }
 

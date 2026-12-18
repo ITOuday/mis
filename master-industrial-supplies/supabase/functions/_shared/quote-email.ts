@@ -2,6 +2,15 @@
 // Runtime-neutral like order-email.ts (Vitest exercises it); delivery reuses the Resend sender.
 
 import {
+  brand,
+  emailLayout,
+  infoBox,
+  note,
+  paragraph,
+  sectionHeading,
+} from "./email-layout.ts";
+import {
+  defaultSiteUrl,
   esc,
   type EmailSender,
   type Locale,
@@ -35,6 +44,7 @@ export type QuoteEmailDeps = {
   sender: EmailSender | null;
   from: string | undefined;
   replyTo?: string | undefined;
+  siteUrl?: string | undefined;
 };
 
 /** Requirements are quoted back in the email, shortened to this many characters. */
@@ -74,7 +84,10 @@ const copy = {
   },
 } as const;
 
-export function renderQuoteEmail(quote: QuoteEmailPayload) {
+export function renderQuoteEmail(
+  quote: QuoteEmailPayload,
+  options: { siteUrl?: string } = {},
+) {
   const locale: Locale = quote.locale === "ar" ? "ar" : "en";
   const t = copy[locale];
   const items = Array.isArray(quote.items) ? quote.items : [];
@@ -106,19 +119,27 @@ export function renderQuoteEmail(quote: QuoteEmailPayload) {
     t.sign,
   ].join("\n");
 
-  const html = `<!doctype html>
-<html lang="${locale}" dir="${t.dir}"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:640px;margin:auto">
-<h1 style="font-size:20px">${esc(t.title(quote.reference))}</h1>
-<p>${esc(t.hello(quote.contact_name))}</p>
-<p>${esc(t.body)}</p>
-<p style="font-size:13px;color:#52606d">${esc(t.noPrice)}</p>
-<p>${esc(t.reference)}: <strong>${esc(quote.reference)}</strong></p>
-<h2 style="font-size:16px">${esc(t.summary)}</h2>
-<p style="white-space:pre-wrap;background:#f5f5f4;padding:12px">${esc(excerpt)}</p>
-${items.length ? `<h2 style="font-size:16px">${esc(t.items)}</h2>\n<ul>${items.map((i) => `<li>${esc(itemLine(i))}</li>`).join("")}</ul>` : ""}
-<p>${esc(t.reply)}</p>
-<p>${esc(t.sign)}</p>
-</body></html>`;
+  const html = emailLayout({
+    locale,
+    preheader: t.body,
+    title: t.title(quote.reference),
+    siteUrl: options.siteUrl || defaultSiteUrl,
+    bodyHtml: [
+      paragraph(t.hello(quote.contact_name)),
+      paragraph(t.body),
+      infoBox([[t.reference, quote.reference]], locale, { highlight: true }),
+      note(t.noPrice),
+      sectionHeading(t.summary),
+      `<div style="margin:0 0 20px;padding:14px 16px;background:${brand.panel};white-space:pre-wrap;font-size:14px">${esc(excerpt)}</div>`,
+      items.length
+        ? `${sectionHeading(t.items)}<ul style="margin:0 0 20px;padding-${locale === "ar" ? "right" : "left"}:20px">${items.map((i) => `<li style="margin:0 0 6px">${esc(itemLine(i))}</li>`).join("")}</ul>`
+        : "",
+      paragraph(t.reply),
+      paragraph(t.sign, "font-weight:bold"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
   return { subject, html, text };
 }
 
@@ -133,7 +154,10 @@ export async function sendQuoteEmail(
   if (!deps.sender || !deps.from) return { status: "not_configured" };
   const claim = await deps.claim(quoteId);
   if (claim.state !== "claimed") return { status: claim.state };
-  const content = renderQuoteEmail(claim.email);
+  const content = renderQuoteEmail(
+    claim.email,
+    deps.siteUrl ? { siteUrl: deps.siteUrl } : {},
+  );
   let result: SendResult;
   try {
     result = await deps.sender({

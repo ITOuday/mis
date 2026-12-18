@@ -12,6 +12,7 @@
 //   * The Resend Idempotency-Key de-duplicates a resend after a crash between "accepted" and
 //     "marked sent".
 
+import { brand, emailButton, emailLayout, paragraph } from "./email-layout.ts";
 import {
   defaultSiteUrl,
   esc,
@@ -131,21 +132,22 @@ export function renderWinbackEmail(
     `${t.unsubscribe}: ${unsubscribe}`,
     t.orders,
   ].join("\n");
-  const buttonStyle =
-    "display:inline-block;background:#1f2933;color:#ffffff;padding:12px 20px;text-decoration:none;border-radius:4px";
-  const html = `<!doctype html>
-<html lang="${locale}" dir="${t.dir}"><body style="font-family:Arial,sans-serif;color:#1f2933;max-width:640px;margin:auto">
-<h1 style="font-size:20px">${esc(t.title)}</h1>
-<p>${esc(t.hello(name))}</p>
-<p>${esc(t.body)}</p>
-<p><a href="${esc(shop)}" style="${buttonStyle}">${esc(t.browse)}</a></p>
-<p>${esc(t.help)}</p>
-<p><a href="${esc(quote)}">${esc(t.quote)}</a></p>
-<p>${esc(t.reply)}</p>
-<p>${esc(t.sign)}</p>
-<hr style="border:none;border-top:1px solid #e4e7eb;margin:24px 0">
-<p style="font-size:12px;color:#52606d">${esc(t.why)}<br><a href="${esc(unsubscribe)}" style="color:#52606d">${esc(t.unsubscribe)}</a> · ${esc(t.orders)}</p>
-</body></html>`;
+  const html = emailLayout({
+    locale,
+    preheader: t.body,
+    title: t.title,
+    siteUrl: base,
+    bodyHtml: [
+      paragraph(t.hello(name)),
+      paragraph(t.body),
+      emailButton(shop, t.browse),
+      paragraph(t.help),
+      `<p style="margin:0 0 24px"><a href="${esc(quote)}" style="color:${brand.red};font-weight:bold">${esc(t.quote)} ${locale === "ar" ? "←" : "→"}</a></p>`,
+      paragraph(t.reply),
+      paragraph(t.sign, "font-weight:bold"),
+    ].join("\n"),
+    footerExtraHtml: `${esc(t.why)}<br><a href="${esc(unsubscribe)}" style="color:#D9D9D9">${esc(t.unsubscribe)}</a> · ${esc(t.orders)}`,
+  });
   return { subject: t.subject, html, text, unsubscribeUrl: unsubscribe };
 }
 

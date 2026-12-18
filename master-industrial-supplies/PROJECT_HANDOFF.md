@@ -1080,6 +1080,25 @@ not in the code).
   secret). A November 2026 report was sent on request and delivered (Resend `delivered`).
   First automatic report: 1 January 2027 (December).
 
+## Email design (2026-12-18, branch `claude/email-design`)
+
+- One shared look for every email (`supabase/functions/_shared/email-layout.ts`): logo header
+  with a red bar (#C50516), title, content, red "bulletproof" buttons, grey info boxes, a dark
+  footer (company, contact@masteris.ly, website), hidden preheader, RTL for Arabic, narrower
+  padding under 480 px. Helpers: `emailLayout`, `emailButton`, `infoBox`, `callout`,
+  `sectionHeading`, `note`, `paragraph`. `esc` moved to `_shared/escape.ts` (re-exported).
+- Logo: `_shared/email-logo.ts` (PNG 480x89, 16 colours, about 8 KB, from `public/mis-logo.jpg`),
+  attached to each email as an inline image `cid:mis-logo` by `createResendSender` when the HTML
+  uses it, so it shows while the website is private. Resend accepted the attachment format
+  (test send to `delivered@resend.dev`).
+- Applied to: all order emails (confirmation, shipped, delivered, survey, delivery failed,
+  cancelled; items as product + "qty × unit price" + line total), the quote email, the win-back
+  email (unsubscribe moved to the footer) and the monthly report (headline tiles). Plain-text
+  versions are unchanged.
+- Tests: `src/test/email-layout.test.ts` (5); existing email tests pass. Previews checked at
+  680 px and 390 px (no sideways scroll), English and Arabic.
+- Deployment: every Edge Function that sends email must be redeployed to use it.
+
 ## Not implemented yet
 
 - Online payment processing (intentionally not connected; cash on delivery

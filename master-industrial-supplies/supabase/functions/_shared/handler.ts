@@ -532,6 +532,7 @@ export async function handleQuoteReview(
       sender: deps.sender,
       from: deps.from,
       replyTo: deps.replyTo,
+      siteUrl: deps.siteUrl,
     });
     return json(
       email.status === "sent" || email.status === "already_sent" ? 200 : 207,

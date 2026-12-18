@@ -34,6 +34,7 @@ import { ReviewsAdmin } from "@/features/reviews/ReviewsAdmin";
 import { CustomersAdmin } from "@/features/customers/CustomersAdmin";
 import { ReportsAdmin } from "@/features/reports/ReportsAdmin";
 import {
+  supabaseReportEmailApi,
   supabaseReportsApi,
   type ReportsApi,
 } from "@/features/reports/service";
@@ -208,6 +209,7 @@ function StaffArea({
   customers: CustomersAdminApi | null;
   reports: ReportsApi | null;
 }) {
+  const { client } = useAuth();
   const text = useText();
   const [tab, setTab] = useState<
     "orders" | "quotes" | "reviews" | "customers" | "reports" | "catalog"
@@ -272,7 +274,10 @@ function StaffArea({
         ) : active === "customers" && customers ? (
           <CustomersAdmin api={customers} />
         ) : active === "reports" && reports ? (
-          <ReportsAdmin api={reports} />
+          <ReportsAdmin
+            api={reports}
+            emailApi={client ? supabaseReportEmailApi(client) : undefined}
+          />
         ) : (
           <CatalogAdmin api={catalog} />
         )}

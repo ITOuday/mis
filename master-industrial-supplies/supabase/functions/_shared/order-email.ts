@@ -82,7 +82,8 @@ export type ClaimResult =
 
 export type OutgoingEmail = {
   from: string;
-  to: string;
+  /** One address, or several (report emails). */
+  to: string | string[];
   replyTo?: string;
   subject: string;
   html: string;
@@ -201,7 +202,7 @@ export function createResendSender(options: {
         },
         body: JSON.stringify({
           from: email.from,
-          to: [email.to],
+          to: Array.isArray(email.to) ? email.to : [email.to],
           subject: email.subject,
           html: email.html,
           text: email.text,

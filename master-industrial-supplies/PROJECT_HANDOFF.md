@@ -1238,6 +1238,14 @@ email **later**, short required fields plus a required "What do you need most?" 
   `20261222120000 prelaunch_customer_type`; verified (check constraint, SECURITY DEFINER kept, anon
   can still execute exactly the same 8 functions, RLS on, 0 sign-ups). `prelaunch-email` re-deployed
   as v2 (`verify_jwt = false`); smoke tests 400/404, no email sent.
+- **Privacy and terms wording (2026-12-22, branch `claude/privacy-wording`):** the two legal pages
+  that are public before launch no longer describe a "frontend demo". Privacy now covers pre-launch
+  sign-ups, accounts, orders/quotes/customer records (surveys, reviews, news emails), browser
+  storage, search and visitor statistics, service providers (Supabase, Resend, Vercel, Google
+  Fonts) and how to ask for access/correction/deletion (contact@masteris.ly). Terms now say the shop
+  is not open, sign-up creates no obligation, and the terms of sale will be published before orders
+  are accepted. Not legal advice: the owner should have both reviewed. The delivery and returns
+  pages (hidden before launch) still carry demo wording and need the owner's real policies.
 
 ## Not implemented yet
 

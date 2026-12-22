@@ -678,39 +678,39 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
       title: text("Privacy information", "معلومات الخصوصية"),
       icon: Shield,
       intro: text(
-        "This describes the current frontend demo. A complete privacy notice, verified operator details and any required consent controls must be reviewed before a live launch.",
-        "تصف هذه المعلومات النسخة التجريبية الحالية للواجهة. يجب مراجعة إشعار خصوصية كامل وبيانات المشغّل المؤكدة وأي ضوابط موافقة مطلوبة قبل الإطلاق الفعلي.",
+        "This page explains what personal information Master Industrial Supplies (masteris.ly) collects, why, and how you can control it. For any question or request, write to contact@masteris.ly. We will update this page when the shop opens.",
+        "توضح هذه الصفحة المعلومات الشخصية التي تجمعها Master Industrial Supplies ‏(masteris.ly)، وسبب جمعها، وكيف يمكنك التحكم بها. لأي سؤال أو طلب، راسلنا على contact@masteris.ly. سنحدّث هذه الصفحة عند افتتاح المتجر.",
       ),
       sections: [
+        [
+          text("Pre-launch sign-ups", "التسجيل قبل الافتتاح"),
+          text(
+            "If you join our early list, we keep your answers (who you are buying for, name, company if any, email, phone, city, sector, the products you need and how you buy) to plan our range and to contact you about the shop opening and its offers. We do this only because you ticked the consent box. With an email address, you also get one thank-you email and appear in our customer records. You can unsubscribe with the link in any email or ask us at contact@masteris.ly to delete your answers.",
+            "إذا انضممت إلى قائمتنا المبكرة، نحتفظ بإجاباتك (لمن تشتري، والاسم، والشركة إن وجدت، والبريد، والهاتف، والمدينة، والقطاع، والمنتجات التي تحتاجها وطريقة شرائك) لتخطيط منتجاتنا وللتواصل معك بشأن افتتاح المتجر وعروضه. نفعل ذلك فقط لأنك وافقت بوضع علامة في خانة الموافقة. إذا أدخلت بريداً إلكترونياً، تصلك رسالة شكر واحدة وتُضاف إلى سجلات العملاء لدينا. يمكنك إلغاء الاشتراك من الرابط في أي رسالة أو مراسلتنا على contact@masteris.ly لحذف إجاباتك.",
+          ),
+        ],
+        [
+          text("Accounts", "الحسابات"),
+          text(
+            "Your account email and password are handled by our sign-in provider (Supabase Auth); we never see your password. Your name and company are stored with your account, and your sign-in session is kept in this browser. Verification and password-reset emails are sent by email.",
+            "يتولى مزوّد تسجيل الدخول لدينا (Supabase Auth) معالجة بريدك وكلمة مرورك؛ ولا نطّلع على كلمة المرور أبداً. يُحفظ اسمك وشركتك مع حسابك، وتُحفظ جلسة الدخول في هذا المتصفح. تُرسل رسائل التوثيق واستعادة كلمة المرور بالبريد الإلكتروني.",
+          ),
+        ],
+        [
+          text(
+            "Orders, quotes & customer records",
+            "الطلبات وعروض الأسعار وسجلات العملاء",
+          ),
+          text(
+            "When you place an order or request a quote, we store the details you give us (name, contact details, delivery address, products and notes) to process, deliver and follow up on it, and we send you emails about it. We keep one customer record with your details and a summary of your orders and requests, so our team can serve you. If you answer a delivery survey or leave a review, we keep your answers. If you have ordered before and not for a while, we may send an occasional news email (at most once every 6 months). You can say no when signing up, change it in your account or at checkout, or use the unsubscribe link in any such email; order and delivery emails are not affected.",
+            "عند تقديم طلب أو طلب عرض سعر، نحفظ البيانات التي تقدّمها (الاسم، وبيانات التواصل، وعنوان التوصيل، والمنتجات، والملاحظات) لمعالجته وتوصيله ومتابعته، ونرسل لك رسائل بشأنه. نحتفظ بسجل واحد للعميل يتضمن بياناتك وملخصاً لطلباتك، ليتمكن فريقنا من خدمتك. إذا أجبت على استبيان التوصيل أو تركت تقييماً، نحتفظ بإجاباتك. إذا سبق لك الطلب ولم تطلب منذ فترة، قد نرسل لك رسالة أخبار من حين لآخر (مرة كل 6 أشهر على الأكثر). يمكنك الرفض عند التسجيل، أو تغيير ذلك من حسابك أو عند إتمام الطلب، أو استخدام رابط إلغاء الاشتراك في أي رسالة من هذا النوع؛ ولا يؤثر ذلك على رسائل الطلبات والتوصيل.",
+          ),
+        ],
         [
           text("Browser storage", "تخزين المتصفح"),
           text(
             "The site saves your language choice in a cookie and in localStorage (mis-lang), so pages open in your language, and your cart product IDs and quantities in localStorage (mis-cart). If you are signed in, your language choice is also saved in your account so it follows you to other devices. Clear site data in your browser settings to remove what is stored in the browser.",
             "يحفظ الموقع اختيار اللغة في ملف تعريف ارتباط وفي التخزين المحلي (mis-lang) لتُفتح الصفحات بلغتك، ومعرّفات منتجات السلة وكمياتها في التخزين المحلي (mis-cart). إذا كنت مسجلاً الدخول، يُحفظ اختيار اللغة أيضاً في حسابك ليرافقك على أجهزتك الأخرى. يمكنك حذف ما يُخزَّن في المتصفح بمسح بيانات الموقع من إعدادات المتصفح.",
-          ),
-        ],
-        [
-          text("Forms & credentials", "النماذج وبيانات الدخول"),
-          text(
-            "Contact, quote and checkout details stay in page memory for previews and are not submitted to an application API or stored in localStorage. Account email and password are processed by Supabase Auth; name and company are stored as account metadata. Auth sessions are persisted in this browser by Supabase, and verification and recovery emails are sent through the configured SMTP provider.",
-            "تبقى بيانات التواصل وعرض السعر وإتمام الطلب في ذاكرة الصفحة للمعاينة ولا تُرسل إلى واجهة التطبيق أو تُحفظ في التخزين المحلي. تتم معالجة البريد وكلمة المرور عبر Supabase Auth، ويُحفظ الاسم والشركة ضمن بيانات الحساب. يحفظ Supabase جلسة الدخول في هذا المتصفح، وتُرسل رسائل التوثيق واستعادة الحساب عبر مزود SMTP المُهيأ.",
-          ),
-        ],
-        [
-          text(
-            "Customer records & news emails",
-            "سجلات العملاء ورسائل الأخبار",
-          ),
-          text(
-            "When you create an account, place an order or request a quote, we keep one customer record with the details you gave us (name, email, phone, company, city, language) and a summary of your orders and requests, so our team can serve you. If you have ordered before and not for a while, we may send an occasional news email (at most once every 6 months). You can say no when signing up, change it in your account or at checkout, or use the unsubscribe link in any such email; order and delivery emails are not affected.",
-            "عند إنشاء حساب أو تقديم طلب أو طلب عرض سعر، نحتفظ بسجل واحد للعميل يتضمن البيانات التي قدمتها (الاسم والبريد والهاتف والشركة والمدينة واللغة) وملخصاً لطلباتك، ليتمكن فريقنا من خدمتك. إذا سبق لك الطلب ولم تطلب منذ فترة، قد نرسل لك رسالة أخبار من حين لآخر (مرة كل 6 أشهر على الأكثر). يمكنك الرفض عند التسجيل، أو تغيير ذلك من حسابك أو عند إتمام الطلب، أو استخدام رابط إلغاء الاشتراك في أي رسالة من هذا النوع؛ ولا يؤثر ذلك على رسائل الطلبات والتوصيل.",
-          ),
-        ],
-        [
-          text("Pre-launch sign-ups", "التسجيل قبل الافتتاح"),
-          text(
-            "If you join our early list, we keep your answers (name, company, email, phone, city, sector, the products you need and how you buy) to plan our range and to contact you about the shop opening and its offers. We do this only because you ticked the consent box. With an email address, you also get one thank-you email and appear in our customer records. You can unsubscribe with the link in any email or ask us at contact@masteris.ly to delete your answers.",
-            "إذا انضممت إلى قائمتنا المبكرة، نحتفظ بإجاباتك (الاسم والشركة والبريد والهاتف والمدينة والقطاع والمنتجات التي تحتاجها وطريقة شرائك) لتخطيط منتجاتنا وللتواصل معك بشأن افتتاح المتجر وعروضه. نفعل ذلك فقط لأنك وافقت بوضع علامة في خانة الموافقة. إذا أدخلت بريداً إلكترونياً، تصلك رسالة شكر واحدة وتُضاف إلى سجلات العملاء لدينا. يمكنك إلغاء الاشتراك من الرابط في أي رسالة أو مراسلتنا على contact@masteris.ly لحذف إجاباتك.",
           ),
         ],
         [
@@ -728,17 +728,17 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
           ),
         ],
         [
-          text("External resources & hosting", "الموارد الخارجية والاستضافة"),
+          text("Service providers", "مزوّدو الخدمات"),
           text(
-            "The site loads Google Fonts and may load a remotely hosted logo. Those providers and the hosting platform receive normal network request information such as IP addresses. Their own policies and platform settings also apply.",
-            "يحمّل الموقع خطوط Google وقد يحمّل شعاراً مستضافاً خارجياً. يتلقى هؤلاء المزوّدون ومنصة الاستضافة معلومات طلبات الشبكة المعتادة مثل عنوان IP. تنطبق أيضاً سياساتهم وإعدادات المنصة.",
+            "We use Supabase (database and sign-in), Resend (sending emails) and Vercel (hosting and visitor statistics) to run the site; they handle data for us under their own terms. The site also loads fonts from Google Fonts. These providers receive normal network information such as your IP address. We do not sell your information or use advertising trackers.",
+            "نستخدم Supabase (قاعدة البيانات وتسجيل الدخول) وResend (إرسال الرسائل) وVercel (الاستضافة وإحصاءات الزوار) لتشغيل الموقع؛ ويعالجون البيانات لصالحنا وفق شروطهم. ويحمّل الموقع الخطوط من Google Fonts. يتلقى هؤلاء المزوّدون معلومات الشبكة المعتادة مثل عنوان IP. لا نبيع معلوماتك ولا نستخدم أدوات تتبع إعلانية.",
           ),
         ],
         [
-          text("Before connecting live services", "قبل ربط الخدمات الفعلية"),
+          text("Your choices", "خياراتك"),
           text(
-            "Authentication, orders, payments, enquiries and analytics will require an updated notice covering purpose, retention, processors and how users can exercise applicable rights.",
-            "يتطلب تسجيل الدخول والطلبات والدفع والاستفسارات والتحليلات إشعاراً محدثاً يوضح الغرض والاحتفاظ بالبيانات ومعالجيها وكيفية ممارسة الحقوق المعمول بها.",
+            "You can ask us at contact@masteris.ly to see, correct or delete your information, and stop news emails at any time with the unsubscribe link. Records we must keep for orders and accounting may be kept after a deletion request.",
+            "يمكنك مراسلتنا على contact@masteris.ly للاطلاع على معلوماتك أو تصحيحها أو حذفها، وإيقاف رسائل الأخبار في أي وقت من رابط إلغاء الاشتراك. قد نحتفظ بالسجلات اللازمة للطلبات والمحاسبة بعد طلب الحذف.",
           ),
         ],
       ],
@@ -747,36 +747,36 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
       title: text("Website terms", "شروط الموقع"),
       icon: FileText,
       intro: text(
-        "Demonstration website notice—not final commercial terms. Business-approved terms must be provided before accepting actual orders.",
-        "إشعار لموقع تجريبي — وليس شروطاً تجارية نهائية. يجب توفير شروط معتمدة من الشركة قبل قبول طلبات فعلية.",
+        "Our shop is not open yet. Until it opens, this website is used to collect early sign-ups. The full terms of sale will be published here before we accept orders.",
+        "متجرنا لم يُفتتح بعد. حتى افتتاحه، يُستخدم هذا الموقع لجمع التسجيلات المبكرة. ستُنشر شروط البيع الكاملة هنا قبل أن نقبل الطلبات.",
       ),
       sections: [
         [
-          text("Demo use", "الاستخدام التجريبي"),
+          text("Early sign-up", "التسجيل المبكر"),
           text(
-            "You can browse sample products, save a local cart and preview forms. These actions do not create an account, a binding order, a quote or a payment transaction.",
-            "يمكنك تصفح منتجات تجريبية وحفظ سلة محلية ومعاينة النماذج. لا تنشئ هذه الإجراءات حساباً أو طلباً ملزماً أو عرض سعر أو معاملة دفع.",
+            "Joining our early list is free. It does not create an order, a quote or any obligation for you or for us; it lets us know what you need and contact you when we open.",
+            "الانضمام إلى قائمتنا المبكرة مجاني. ولا يُنشئ طلباً أو عرض سعر أو أي التزام عليك أو علينا؛ بل يتيح لنا معرفة ما تحتاجه والتواصل معك عند الافتتاح.",
           ),
         ],
         [
           text("Product information", "معلومات المنتجات"),
           text(
-            "Prices, brands, stock, specifications and category illustrations are sample data. Verify all product information, compliance requirements and suitability before a real purchase or professional use.",
-            "الأسعار والعلامات والمخزون والمواصفات ورسوم الأقسام بيانات تجريبية. تحقق من جميع المعلومات ومتطلبات المطابقة والملاءمة قبل شراء فعلي أو استخدام مهني.",
+            "Product ranges, prices and availability may change before the shop opens. Always check product information, compliance requirements and suitability for your use before buying.",
+            "قد تتغير المنتجات والأسعار والتوفر قبل افتتاح المتجر. تحقق دائماً من معلومات المنتج ومتطلبات المطابقة وملاءمته لاستخدامك قبل الشراء.",
           ),
         ],
         [
-          text("Future commercial orders", "الطلبات التجارية المستقبلية"),
+          text("Orders after opening", "الطلبات بعد الافتتاح"),
           text(
-            "Live orders will require confirmed pricing, applicable taxes, delivery arrangements, payment terms, return conditions and warranty details. None of these is agreed simply by using this demo.",
-            "ستتطلب الطلبات الفعلية أسعاراً مؤكدة وضرائب مطبقة وترتيبات توصيل وشروط دفع وإرجاع وضمان. لا يُتفق على أي منها بمجرد استخدام هذه النسخة التجريبية.",
+            "Prices, delivery, payment, returns and warranty will be set out in the terms of sale published when the shop opens. Nothing is agreed simply by visiting this website.",
+            "ستُحدَّد الأسعار والتوصيل والدفع والإرجاع والضمان في شروط البيع التي ستُنشر عند افتتاح المتجر. لا يُتفق على أي شيء بمجرد زيارة هذا الموقع.",
           ),
         ],
         [
-          text("Questions & approved policies", "الأسئلة والسياسات المعتمدة"),
+          text("Questions", "الأسئلة"),
           text(
-            "Use the information pages to understand the demo. Contact details, governing terms and policies need verification by the business before publication as live commercial information.",
-            "استخدم صفحات المعلومات لفهم النسخة التجريبية. يجب التحقق من بيانات التواصل والشروط والسياسات من الشركة قبل نشرها كمعلومات تجارية فعلية.",
+            "Write to contact@masteris.ly with any question about these terms or our website.",
+            "راسلنا على contact@masteris.ly لأي سؤال حول هذه الشروط أو موقعنا.",
           ),
         ],
       ],

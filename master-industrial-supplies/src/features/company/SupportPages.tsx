@@ -224,15 +224,15 @@ export function AccountPage({
         <section className="bg-secondary p-7 text-secondary-foreground md:p-10">
           <Building2 className="mb-8 text-primary" size={48} strokeWidth={1} />
           <p className="mb-4 text-xs font-bold uppercase tracking-widest text-primary">
-            {text("Built for business", "مصمم للشركات")}
+            {text("For businesses and individuals", "للشركات والأفراد")}
           </p>
           <h2 className="font-display text-4xl font-bold">
-            {text("A workspace for your purchasing.", "مساحة لمشتريات شركتك.")}
+            {text("A workspace for your purchasing.", "مساحة لمشترياتك.")}
           </h2>
           <p className="mt-5 leading-8 text-secondary-foreground/70">
             {text(
-              "Create a verified business account to access your purchasing workspace. Your sign-in is protected by Supabase Auth.",
-              "أنشئ حساباً تجارياً موثقاً للوصول إلى مساحة مشترياتك. تتم حماية تسجيل الدخول عبر Supabase Auth.",
+              "Create an account, for your business or for yourself, to access your purchasing workspace. Your sign-in is protected by Supabase Auth.",
+              "أنشئ حساباً، لعملك أو لنفسك، للوصول إلى مساحة مشترياتك. تتم حماية تسجيل الدخول عبر Supabase Auth.",
             )}
           </p>
           <ul className="mt-8 space-y-4 text-sm">
@@ -609,8 +609,8 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
         [
           text("Coverage & destination", "النطاق والوجهة"),
           text(
-            "The storefront is designed for businesses in Libya. Share your city, full address, access restrictions and a contact number when confirming a live delivery. No coverage is guaranteed by this demo.",
-            "المتجر موجّه للشركات في ليبيا. حدد المدينة والعنوان الكامل وقيود الوصول ورقم التواصل عند تأكيد توصيل فعلي. لا تضمن هذه النسخة التجريبية نطاقاً معيناً.",
+            "The storefront serves businesses and individuals in Libya. Share your city, full address, access restrictions and a contact number when confirming a live delivery. No coverage is guaranteed by this demo.",
+            "المتجر يخدم الشركات والأفراد في ليبيا. حدد المدينة والعنوان الكامل وقيود الوصول ورقم التواصل عند تأكيد توصيل فعلي. لا تضمن هذه النسخة التجريبية نطاقاً معيناً.",
           ),
         ],
         [

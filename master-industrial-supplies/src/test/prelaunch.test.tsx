@@ -64,6 +64,7 @@ const user = { id: "u1", email: "test-staff@example.test" } as User;
 
 const row = (overrides: Partial<SignupRow> = {}): SignupRow => ({
   id: "s1",
+  customer_type: "business",
   contact_name: "TEST Buyer",
   email: "test-buyer@example.test",
   phone: "+218 91 000 0001",
@@ -206,6 +207,7 @@ function fill(label: RegExp | string, value: string) {
 }
 
 function fillRequired() {
+  fireEvent.click(screen.getByLabelText("A business or organization"));
   fill(/your name/i, "TEST Buyer");
   fill(/^email$/i, "test-buyer@example.test");
   fill(/city/i, "Tripoli");
@@ -229,7 +231,7 @@ describe("pre-launch page", () => {
     const onCreated = vi.fn();
     renderWith(<PrelaunchPage submit={submit} onCreated={onCreated} />);
     fillRequired();
-    fireEvent.change(screen.getByLabelText("Sector"), {
+    fireEvent.change(screen.getByLabelText("Sector (if any)"), {
       target: { value: "construction" },
     });
     fireEvent.click(submitButton());
@@ -241,6 +243,7 @@ describe("pre-launch page", () => {
       name: "TEST Buyer",
       email: "test-buyer@example.test",
       city: "Tripoli",
+      customer_type: "business",
       sector: "construction",
       categories: ["safety-ppe", "tooling"],
       consent: true,
@@ -249,6 +252,29 @@ describe("pre-launch page", () => {
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(onCreated).toHaveBeenCalledWith("s1");
     expect(screen.getByText(/sent a short confirmation/)).toBeTruthy();
+  });
+
+  it("asks who they are buying for (businesses and individuals)", async () => {
+    const submit = vi.fn<SignupSubmitter>(async () => ({
+      ok: true as const,
+      id: "s1",
+      created: true,
+      emailQueued: false,
+    }));
+    renderWith(<PrelaunchPage submit={submit} />);
+    expect(
+      screen.getByText(
+        "Industrial & workplace supplies in Libya, for businesses and individuals",
+      ),
+    ).toBeTruthy();
+    fillRequired();
+    fireEvent.click(screen.getByLabelText("Myself (personal use)"));
+    fireEvent.click(submitButton());
+    await screen.findByText("Thank you — you're on the list");
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      customer_type: "personal",
+      company: "",
+    });
   });
 
   it("never pre-ticks the consent box", () => {
@@ -356,6 +382,7 @@ describe("pre-launch admin", () => {
           city: " tripoli ",
           categories: ["tooling"],
           email: null,
+          customer_type: "personal",
         }),
         row({ id: "s3", status: "spam", categories: ["tooling"] }),
         row({
@@ -373,6 +400,10 @@ describe("pre-launch admin", () => {
       { key: "tooling", count: 3 },
       { key: "safety-ppe", count: 2 },
     ]);
+    expect(s.byCustomerType).toEqual([
+      { key: "business", count: 2 },
+      { key: "personal", count: 1 },
+    ]);
     expect(s.byCity).toEqual([
       { key: "Tripoli", count: 2 },
       { key: "Benghazi", count: 1 },
@@ -381,7 +412,7 @@ describe("pre-launch admin", () => {
 
   it("exports a CSV with a BOM and neutralized formulas", () => {
     const csv = signupsToCsv([row()]);
-    expect(csv.startsWith("\uFEFFsigned_up,name,email")).toBe(true);
+    expect(csv.startsWith("\uFEFFsigned_up,buying_for,name,email")).toBe(true);
     expect(csv).toContain("safety-ppe; tooling");
     expect(csv).toContain("'=fast delivery");
   });

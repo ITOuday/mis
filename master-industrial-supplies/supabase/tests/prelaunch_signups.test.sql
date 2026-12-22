@@ -1,9 +1,10 @@
--- pgTAP tests for pre-launch sign-ups (supabase/migrations/20261222090000_prelaunch_signups.sql).
+-- pgTAP tests for pre-launch sign-ups (supabase/migrations/20261222090000_prelaunch_signups.sql and
+-- 20261222120000_prelaunch_customer_type.sql).
 -- Rolled back at the end. All fixtures are TEST ONLY and never leave this transaction.
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(67);
+select plan(69);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('ae000000-0000-0000-0000-0000000000aa', 'test-pre-admin@example.test', now()),
@@ -21,7 +22,7 @@ values ('test-pre-unsub@example.test', 'TEST Unsub', 'quote', true, now(), 'unsu
 create temp table r (k text primary key, v jsonb);
 grant all on r to public;
 create temp table body (v jsonb);
-insert into body values ('{"name":"  Test   Buyer ","email":" Test.Pre@Example.TEST ","phone":"+218 91 000 0001",
+insert into body values ('{"customer_type":"business","name":"  Test   Buyer ","email":" Test.Pre@Example.TEST ","phone":"+218 91 000 0001",
   "company":"TEST ONLY Co","city":"Tripoli","sector":"construction",
   "categories":["safety-ppe","tooling","safety-ppe","other"],
   "needs":"TEST ONLY: gloves and helmets for 40 workers.\r\nMonthly.","purchase_frequency":"monthly",
@@ -91,6 +92,13 @@ select throws_ok($$ select submit_prelaunch_signup((select v from body) || '{"em
                  'P0001', 'invalid_request', 'contact by email needs an email address');
 select throws_ok($$ select submit_prelaunch_signup((select v from body) || '{"phone":null,"contact_method":"whatsapp"}', gen_random_uuid()) $$,
                  'P0001', 'invalid_request', 'contact by WhatsApp needs a phone number');
+select throws_ok($$ select submit_prelaunch_signup((select v from body) || '{"customer_type":"reseller"}', gen_random_uuid()) $$,
+                 'P0001', 'invalid_request', 'customer type is business or personal');
+insert into r select 'p1', submit_prelaunch_signup((select v from body)
+  || '{"customer_type":"personal","email":"test-pre-person@example.test","phone":null,"company":null,"sector":null,"contact_method":null}',
+  gen_random_uuid());
+insert into r select 'p2', submit_prelaunch_signup((select v from body) - 'customer_type'
+  || '{"email":"test-pre-notype@example.test","phone":null,"contact_method":null}', gen_random_uuid());
 select throws_ok($$ select submit_prelaunch_signup((select v from body) || '{"name":5}', gen_random_uuid()) $$,
                  'P0001', 'invalid_request', 'fields must be text');
 
@@ -108,6 +116,9 @@ select is((select row(contact_name, email, company, city, sector, categories, pu
           row('Test Buyer', 'test.pre@example.test', 'TEST ONLY Co', 'Tripoli', 'construction',
               array['safety-ppe','tooling','other'], 'monthly', 'ar', 'new', 'pending')::text,
           'details are trimmed, the email lower-cased and categories de-duplicated');
+select is((select array_agg(coalesce(customer_type, 'none') order by email) from prelaunch_signups
+            where email in ('test.pre@example.test', 'test-pre-person@example.test', 'test-pre-notype@example.test')),
+          array['none', 'personal', 'business'], 'business / personal is stored; leaving it out still works');
 select is((select needs from prelaunch_signups where id = (select (v ->> 'id')::uuid from r where k = 's1')),
           E'TEST ONLY: gloves and helmets for 40 workers.\nMonthly.', 'line breaks are normalized in the needs text');
 select is((select row(c.name, c.phone, c.company, c.city, c.locale, c.source, c.marketing_opt_out)::text
@@ -146,7 +157,7 @@ select throws_ok($$ select admin_delete_prelaunch_signup(gen_random_uuid()) $$, 
 reset role;
 set local request.jwt.claims = '{"sub":"ae000000-0000-0000-0000-0000000000aa","role":"authenticated"}';
 set local role authenticated;
-select is((select count(*)::int from prelaunch_signups), 4, 'an admin reads every sign-up');
+select is((select count(*)::int from prelaunch_signups), 6, 'an admin reads every sign-up');
 select lives_ok($$ select admin_update_prelaunch_signup((select (v ->> 'id')::uuid from r where k = 's1'), 'contacted', '  Called on Sunday ') $$,
                 'an admin sets the status and a note');
 select throws_ok($$ select admin_update_prelaunch_signup((select (v ->> 'id')::uuid from r where k = 's1'), 'won', null) $$,

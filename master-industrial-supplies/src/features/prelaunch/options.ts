@@ -40,6 +40,15 @@ export const categoryOptions: Option[] = [
   { value: "other", en: "Something else", ar: "شيء آخر" },
 ];
 
+export const customerTypeOptions: Option[] = [
+  {
+    value: "business",
+    en: "A business or organization",
+    ar: "شركة أو مؤسسة",
+  },
+  { value: "personal", en: "Myself (personal use)", ar: "نفسي (استخدام شخصي)" },
+];
+
 export const sectorOptions: Option[] = [
   { value: "oil_gas", en: "Oil & gas", ar: "النفط والغاز" },
   { value: "construction", en: "Construction", ar: "البناء والمقاولات" },

@@ -59,7 +59,7 @@ const copy = {
     eyebrow: "EARLY ACCESS",
     title: "You're on the list",
     hello: (name: string | null) => (name ? `Hello ${name},` : "Hello,"),
-    body: "Thank you for telling us what your business needs. Your answers help us choose the products, brands and services we offer from day one.",
+    body: "Thank you for telling us what you need. Your answers help us choose the products, brands and services we offer from day one.",
     next: "What happens next",
     steps: [
       ["1", "Our team reads every answer."],
@@ -78,7 +78,7 @@ const copy = {
     eyebrow: "وصول مبكر",
     title: "تم تسجيلك",
     hello: (name: string | null) => (name ? `مرحباً ${name}،` : "مرحباً،"),
-    body: "شكراً لإخبارنا بما يحتاجه عملك. تساعدنا إجاباتك على اختيار المنتجات والعلامات التجارية والخدمات التي نقدمها من اليوم الأول.",
+    body: "شكراً لإخبارنا بما تحتاجه. تساعدنا إجاباتك على اختيار المنتجات والعلامات التجارية والخدمات التي نقدمها من اليوم الأول.",
     next: "ماذا يحدث بعد ذلك",
     steps: [
       ["1", "يقرأ فريقنا كل إجابة."],

@@ -9,6 +9,7 @@ import { csvCell } from "@/features/customers/service";
 export type SignupStatus = "new" | "contacted" | "spam";
 
 export type SignupInput = {
+  customer_type: string;
   name: string;
   email: string;
   phone: string;
@@ -36,6 +37,7 @@ export type SignupSubmitResult =
 
 export type SignupRow = {
   id: string;
+  customer_type: string | null;
   contact_name: string;
   email: string | null;
   phone: string | null;
@@ -70,7 +72,7 @@ export class PrelaunchError extends Error {
 }
 
 const fieldPattern =
-  /^(name|email|phone|company|city|sector|categories|needs|purchase_frequency|order_size|current_channel|contact_method|wish|consent)$/;
+  /^(customer_type|name|email|phone|company|city|sector|categories|needs|purchase_frequency|order_size|current_channel|contact_method|wish|consent)$/;
 
 export async function submitSignup(
   client: SupabaseClient,
@@ -81,6 +83,7 @@ export async function submitSignup(
   try {
     const { data, error } = await client.rpc("submit_prelaunch_signup", {
       p_signup: {
+        customer_type: optional(input.customer_type),
         name: input.name,
         email: optional(input.email),
         phone: optional(input.phone),
@@ -149,7 +152,7 @@ export function supabasePrelaunchAdminApi(
       const { data, error } = await client
         .from("prelaunch_signups")
         .select(
-          "id, contact_name, email, phone, company, city, sector, categories, needs, purchase_frequency, order_size, current_channel, contact_method, wish, locale, status, staff_note, email_status, submitted_at",
+          "id, customer_type, contact_name, email, phone, company, city, sector, categories, needs, purchase_frequency, order_size, current_channel, contact_method, wish, locale, status, staff_note, email_status, submitted_at",
         )
         .order("submitted_at", { ascending: false })
         .limit(5000);
@@ -182,6 +185,7 @@ export type SignupSummary = {
   last7days: number;
   withEmail: number;
   byCategory: Count[];
+  byCustomerType: Count[];
   bySector: Count[];
   byCity: Count[];
   byFrequency: Count[];
@@ -215,6 +219,7 @@ export function summarize(
     last7days: real.filter((r) => Date.parse(r.submitted_at) >= weekAgo).length,
     withEmail: real.filter((r) => r.email).length,
     byCategory: tally(real.flatMap((r) => r.categories)),
+    byCustomerType: tally(real.map((r) => r.customer_type)),
     bySector: tally(real.map((r) => r.sector)),
     byCity: tally(real.map((r) => r.city.trim().toLowerCase())).map((c) => ({
       key: cityNames.get(c.key) ?? c.key,
@@ -229,6 +234,7 @@ export function summarize(
 
 export const signupCsvColumns: Array<[keyof SignupRow, string]> = [
   ["submitted_at", "signed_up"],
+  ["customer_type", "buying_for"],
   ["contact_name", "name"],
   ["email", "email"],
   ["phone", "phone"],

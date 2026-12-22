@@ -1212,6 +1212,17 @@ email **later**, short required fields plus a required "What do you need most?" 
   allowlists 50/51 updated. Vitest `src/test/prelaunch-email.test.ts` (10) and
   `src/test/prelaunch.test.tsx` (20). Local: 12 pgTAP suites pass; Vitest 314/314; typecheck,
   build and lint of changed files pass; rollback and re-apply checked.
+- **Hosted rollout of the database change (2026-12-22, approved by the owner):** history guard (16
+  versions ending at `20261220090000`); dry runs in batches that always end with a RAISE (one suite
+  per batch, TAP lines captured in a temp table; nothing persisted, pgTAP not left installed):
+  `prelaunch_signups` 67/67, `catalog_foundation` 48/53 with the same 5 known TEST-data failures
+  (30, 31, 35, 48, 49) and allowlists 50/51 passing. Applied in one transaction with the guard and
+  recorded as `20261222090000 prelaunch_signups`. Verified: RLS on with one admin read policy;
+  anon cannot read, authenticated cannot insert/update; anon can execute exactly
+  `get_order_survey`, `list_store_reviews`, `log_search`, `resubscribe_marketing`,
+  `submit_order_survey`, `submit_prelaunch_signup`, `submit_quote_request`,
+  `unsubscribe_marketing`; claim/complete only service_role; admin functions authenticated only
+  (role re-checked inside); contact source check includes `prelaunch`; 0 sign-ups.
 
 ## Not implemented yet
 

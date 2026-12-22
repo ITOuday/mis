@@ -33,6 +33,12 @@ import { supabaseQuotesApi, type QuotesApi } from "@/features/quotes/service";
 import { ReviewsAdmin } from "@/features/reviews/ReviewsAdmin";
 import { CustomersAdmin } from "@/features/customers/CustomersAdmin";
 import { ReportsAdmin } from "@/features/reports/ReportsAdmin";
+import { PrelaunchAdmin } from "@/features/prelaunch/PrelaunchAdmin";
+import { usePrelaunchSignups } from "@/features/prelaunch/useSignups";
+import {
+  supabasePrelaunchAdminApi,
+  type PrelaunchAdminApi,
+} from "@/features/prelaunch/service";
 import {
   supabaseReportEmailApi,
   supabaseReportsApi,
@@ -96,6 +102,7 @@ export function AdminPage({
   reviewsApi,
   customersApi,
   reportsApi,
+  prelaunchApi,
 }: {
   api?: AdminApi;
   catalogApi?: CatalogAdminApi;
@@ -103,6 +110,7 @@ export function AdminPage({
   reviewsApi?: ReviewsAdminApi;
   customersApi?: CustomersAdminApi;
   reportsApi?: ReportsApi;
+  prelaunchApi?: PrelaunchAdminApi;
 } = {}) {
   const { client, user, loading } = useAuth();
   const text = useText();
@@ -115,6 +123,8 @@ export function AdminPage({
   const customers =
     customersApi ?? (client ? supabaseCustomersAdminApi(client) : null);
   const reports = reportsApi ?? (client ? supabaseReportsApi(client) : null);
+  const prelaunch =
+    prelaunchApi ?? (client ? supabasePrelaunchAdminApi(client) : null);
   const access = useQuery({
     queryKey: ["admin", "access", user?.id],
     queryFn: () => adminApi!.staffRole(user!.id),
@@ -178,6 +188,7 @@ export function AdminPage({
         reviews={reviews}
         customers={customers}
         reports={reports}
+        prelaunch={prelaunch}
       />
     );
   }
@@ -200,6 +211,7 @@ function StaffArea({
   reviews,
   customers,
   reports,
+  prelaunch,
 }: {
   role: StaffRole;
   api: AdminApi;
@@ -208,13 +220,24 @@ function StaffArea({
   reviews: ReviewsAdminApi | null;
   customers: CustomersAdminApi | null;
   reports: ReportsApi | null;
+  prelaunch: PrelaunchAdminApi | null;
 }) {
   const { client } = useAuth();
   const text = useText();
   const [tab, setTab] = useState<
-    "orders" | "quotes" | "reviews" | "customers" | "reports" | "catalog"
+    | "orders"
+    | "quotes"
+    | "reviews"
+    | "customers"
+    | "prelaunch"
+    | "reports"
+    | "catalog"
   >(role === "admin" ? "orders" : "catalog");
   const newQuotes = useQuoteCount(role === "admin" ? quotes : null);
+  const signups = usePrelaunchSignups(role === "admin" ? prelaunch : null);
+  const newSignups = (signups.data ?? []).filter(
+    (s) => s.status === "new",
+  ).length;
   const tabs =
     role === "admin"
       ? ([
@@ -237,6 +260,19 @@ function StaffArea({
             : []),
           ...(customers
             ? ([["customers", text("Customers", "العملاء")]] as const)
+            : []),
+          ...(prelaunch
+            ? ([
+                [
+                  "prelaunch",
+                  newSignups
+                    ? text(
+                        `Pre-launch (${newSignups} new)`,
+                        `ما قبل الافتتاح (${newSignups} جديد)`,
+                      )
+                    : text("Pre-launch", "ما قبل الافتتاح"),
+                ],
+              ] as const)
             : []),
           ...(reports
             ? ([["reports", text("Reports", "التقارير")]] as const)
@@ -273,10 +309,13 @@ function StaffArea({
           <ReviewsAdmin api={reviews} />
         ) : active === "customers" && customers ? (
           <CustomersAdmin api={customers} />
+        ) : active === "prelaunch" && prelaunch ? (
+          <PrelaunchAdmin api={prelaunch} />
         ) : active === "reports" && reports ? (
           <ReportsAdmin
             api={reports}
             emailApi={client ? supabaseReportEmailApi(client) : undefined}
+            prelaunchApi={prelaunch ?? undefined}
           />
         ) : (
           <CatalogAdmin api={catalog} />

@@ -1,6 +1,6 @@
 # Master Industrial Supplies - Project Handoff
 
-Updated: 2026-12-18
+Updated: 2026-12-22
 
 This document is a continuity note for anyone continuing work in this project,
 including another AI assistant. Read it alongside `README.md` and `AGENTS.md`.
@@ -1157,6 +1157,75 @@ not in the code).
   `marketing-unsubscribe` sends no email and was not re-deployed.
 - When changing any file in `supabase/functions/_shared/`, re-deploy every function that imports
   it, or the live emails keep the old version.
+
+## Pre-launch sign-up page and launch gate (2026-12-22, branch `claude/prelaunch-signup`)
+
+Owner's request: a pre-launch form to learn what clients want and collect interested clients'
+details so they can be contacted at launch. Owner's choices: **launch gate** in the app (one
+site on masteris.ly; the public sees only the sign-up page until launch), a short branded
+**thank-you email** (single opt-in, explicit consent box never pre-ticked), launch announcement
+email **later**, short required fields plus a required "What do you need most?" question.
+
+- **Page `/join`** (`src/features/prelaunch/PrelaunchPage.tsx`, options in `options.ts`): name*,
+  company, email / phone (one of the two required), city*, sector, product categories* (the 8
+  live departments + "Something else"), "What do you need most?"*, optional how often / typical
+  order size (LYD bands) / where they buy today / "what do you wish a supplier offered?", best
+  way to reach them, language, consent*. Spam trap field, idempotency key, EN/AR with RTL,
+  mobile-first (checked at 390 px and 1280 px, no sideways scroll). After sign-up the page calls
+  the `prelaunch-email` function once.
+- **Launch gate** (`src/features/launch/gate.ts`, `LaunchGate.tsx`, wired in `__root.tsx`):
+  while `VITE_SITE_LAUNCHED` is not `true`, only `/join`, `/privacy`, `/terms`, `/unsubscribe`,
+  `/survey`, `/account` and `/admin` open for everyone; every other page (`/` included) sends the
+  visitor to `/join`, except signed-in active staff (admin or catalog manager), who see the whole
+  site. The server renders closed pages as an empty placeholder (visitor unknown there). Public
+  visitors get a reduced header/footer (logo, language, "Join the early list", legal links). The
+  gate only hides pages: catalog data stays readable through the public API as before.
+  **To open the shop:** set `VITE_SITE_LAUNCHED=true` for Production in Vercel and redeploy
+  (and the Deployment Protection must already be "Standard" for the public to reach masteris.ly).
+- **Database** (`supabase/migrations/20261222090000_prelaunch_signups.sql`):
+  `public.prelaunch_signups` (answers, consent time + version `prelaunch-v1`, `contact_id`,
+  status `new | contacted | spam`, staff note, thank-you email state). One sign-up per email and
+  per phone number (digits); a repeat changes nothing and sends nothing. RLS: admins read; no
+  direct writes. `customer_contacts.source` now also allows `prelaunch`.
+  - `submit_prelaunch_signup(jsonb, uuid)` (anon + authenticated, SECURITY DEFINER): validates,
+    requires `consent: true`, categories must be active departments or `other`, rate limits (60
+    per 10 min, 500 per 24 h overall), creates/updates the contact with `upsert_contact` **without
+    overwriting** existing details or language, never re-subscribes an unsubscribed contact (email
+    then `skipped`).
+  - `claim_prelaunch_email` / `complete_prelaunch_email` (service_role only): one email per
+    sign-up, ≤ 5 attempts, within 2 days, skipped if unsubscribed.
+  - `admin_update_prelaunch_signup(id, status, note)`, `admin_delete_prelaunch_signup(id)`
+    (admins, re-check the role). Deleting keeps the contact.
+  - Rollback: `supabase/rollback/20261222090000_prelaunch_signups.rollback.sql` (refuses if any
+    sign-up or `prelaunch` contact exists).
+- **Edge Function `prelaunch-email`** (deploy with `verify_jwt = false`, i.e. `--no-verify-jwt`):
+  `_shared/prelaunch-handler.ts` + `_shared/prelaunch-email.ts` (EN/AR, shared layout, escaped,
+  unsubscribe link + List-Unsubscribe headers, Idempotency-Key `prelaunch-thanks/<id>`). Same
+  secrets as the other emails. New `_shared` files only: no other function needs re-deploying.
+- **Admin:** /admin → **Pre-launch** tab (count of new): totals, counts per category, sector, city,
+  frequency, order size, channel, contact method; search and filters; detail with status, note,
+  delete (with confirmation); **Export CSV** (BOM, formulas neutralized). Reports tab: "Pre-launch
+  sign-ups (all time)" summary. Customers tab: source label "Pre-launch sign-up".
+- **Privacy page:** new "Pre-launch sign-ups" section. The privacy page's older "frontend demo"
+  texts should be reviewed by the owner before the page is public.
+- **Tests:** pgTAP `supabase/tests/prelaunch_signups.test.sql` (67); `catalog_foundation`
+  allowlists 50/51 updated. Vitest `src/test/prelaunch-email.test.ts` (10) and
+  `src/test/prelaunch.test.tsx` (20). Local: 12 pgTAP suites pass; Vitest 314/314; typecheck,
+  build and lint of changed files pass; rollback and re-apply checked.
+- **Hosted rollout of the database change (2026-12-22, approved by the owner):** history guard (16
+  versions ending at `20261220090000`); dry runs in batches that always end with a RAISE (one suite
+  per batch, TAP lines captured in a temp table; nothing persisted, pgTAP not left installed):
+  `prelaunch_signups` 67/67, `catalog_foundation` 48/53 with the same 5 known TEST-data failures
+  (30, 31, 35, 48, 49) and allowlists 50/51 passing. Applied in one transaction with the guard and
+  recorded as `20261222090000 prelaunch_signups`. Verified: RLS on with one admin read policy;
+  anon cannot read, authenticated cannot insert/update; anon can execute exactly
+  `get_order_survey`, `list_store_reviews`, `log_search`, `resubscribe_marketing`,
+  `submit_order_survey`, `submit_prelaunch_signup`, `submit_quote_request`,
+  `unsubscribe_marketing`; claim/complete only service_role; admin functions authenticated only
+  (role re-checked inside); contact source check includes `prelaunch`; 0 sign-ups.
+- **Edge Function `prelaunch-email` v1 deployed (2026-12-22, approved by the owner)**, `verify_jwt =
+  false`, no new secrets. Smoke tests: OPTIONS 200, GET 405, malformed id 400, unknown id 404 (the
+  claim ran, so the Resend settings are present; no email sent). No other function re-deployed.
 
 ## Not implemented yet
 

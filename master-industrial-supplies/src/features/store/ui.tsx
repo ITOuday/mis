@@ -22,6 +22,7 @@ import {
 import { button, input, panel, icons } from "./styles";
 import { SearchBox } from "./SearchBox";
 import { QuoteButton } from "@/features/quotes/QuoteButton";
+import { PRELAUNCH_PATH, useLaunchRestricted } from "@/features/launch/gate";
 export { button, input, panel, icons };
 export function useText() {
   const { lang } = useStore();
@@ -46,6 +47,8 @@ export function SiteHeader() {
   const { lang, setLang, cart } = useStore();
   const text = useText();
   const t = T[lang];
+  const restricted = useLaunchRestricted();
+  if (restricted) return <PrelaunchHeader />;
   return (
     <>
       <a
@@ -159,9 +162,62 @@ export function SiteHeader() {
     </>
   );
 }
+/** Before launch, visitors who are not staff see only the logo, language and the sign-up link. */
+function PrelaunchHeader() {
+  const { lang, setLang } = useStore();
+  const text = useText();
+  return (
+    <header className="border-b bg-card">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+        <a href={PRELAUNCH_PATH} aria-label={text("Home", "الرئيسية")}>
+          <img
+            src="/mis-logo.jpg"
+            alt="Master Industrial Supplies"
+            width={180}
+            height={60}
+            className="h-10 w-auto sm:h-12"
+          />
+        </a>
+        <div className="flex items-center gap-3 text-sm font-semibold">
+          <button
+            onClick={() => setLang(lang === "en" ? "ar" : "en")}
+            className="flex items-center gap-2 py-1"
+          >
+            <Globe size={16} />
+            {lang === "en" ? "العربية" : "English"}
+          </button>
+          <a href={PRELAUNCH_PATH} className={button}>
+            {text("Join the early list", "انضم إلى القائمة")}
+          </a>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 export function SiteFooter() {
   const { lang } = useStore();
   const text = useText();
+  const restricted = useLaunchRestricted();
+  if (restricted)
+    return (
+      <footer className="bg-secondary text-secondary-foreground">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-secondary-foreground/70">
+          <span>© Master Industrial Supplies · contact@masteris.ly</span>
+          <nav className="flex gap-4" aria-label={text("Legal", "قانوني")}>
+            <a href={PRELAUNCH_PATH} className="hover:underline">
+              {text("Opening soon", "قريباً")}
+            </a>
+            <a href="/privacy" className="hover:underline">
+              {text("Privacy", "الخصوصية")}
+            </a>
+            <a href="/terms" className="hover:underline">
+              {text("Website terms", "شروط الموقع")}
+            </a>
+          </nav>
+        </div>
+      </footer>
+    );
   const groups = [
     {
       title: text("Explore", "استكشف"),
@@ -258,6 +314,7 @@ export function StoreShell({
   const { lang } = useStore();
   const text = useText();
   const t = T[lang];
+  const restricted = useLaunchRestricted();
   return (
     <div
       dir={lang === "ar" ? "rtl" : "ltr"}
@@ -267,6 +324,7 @@ export function StoreShell({
       <div className="border-b bg-secondary text-secondary-foreground">
         <div className="mx-auto max-w-7xl px-4 py-8">
           <nav
+            hidden={restricted}
             aria-label={text("Breadcrumb", "مسار التنقل")}
             className="mb-4 text-xs text-secondary-foreground/70"
           >

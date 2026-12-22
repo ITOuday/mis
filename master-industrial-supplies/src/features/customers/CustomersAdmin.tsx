@@ -118,8 +118,8 @@ function Contacts({ api }: { api: CustomersAdminApi }) {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         {text(
-          "Everyone who created an account, ordered or asked for a quote, in one list. Order figures are always up to date. Export to CSV for a spreadsheet; keep the file private.",
-          "كل من أنشأ حساباً أو طلب أو أرسل طلب عرض سعر، في قائمة واحدة. أرقام الطلبات محدثة دائماً. يمكن التصدير إلى CSV لجدول بيانات؛ احتفظ بالملف بشكل خاص.",
+          "Everyone who created an account, ordered, asked for a quote or signed up before launch, in one list. Order figures are always up to date. Export to CSV for a spreadsheet; keep the file private.",
+          "كل من أنشأ حساباً أو طلب أو أرسل طلب عرض سعر أو سجّل قبل الافتتاح، في قائمة واحدة. أرقام الطلبات محدثة دائماً. يمكن التصدير إلى CSV لجدول بيانات؛ احتفظ بالملف بشكل خاص.",
         )}
       </p>
       <form
@@ -343,6 +343,7 @@ function ContactDetail({
     account: text("Created an account", "أنشأ حساباً"),
     order: text("Placed an order", "قدّم طلباً"),
     quote: text("Sent a quote request", "أرسل طلب عرض سعر"),
+    prelaunch: text("Pre-launch sign-up", "تسجيل ما قبل الافتتاح"),
   }[contact.source];
   const rows: Array<[string, React.ReactNode]> = [
     [text("Email", "البريد"), contact.email],

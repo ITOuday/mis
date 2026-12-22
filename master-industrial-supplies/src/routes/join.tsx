@@ -11,7 +11,7 @@ export const Route = createFileRoute("/join")({
       {
         name: "description",
         content:
-          "Industrial and workplace supplies for businesses in Libya, opening soon. Tell us what you need and be the first to know when we open.",
+          "Industrial and workplace supplies in Libya for businesses and individuals, opening soon. Tell us what you need and be the first to know when we open.",
       },
     ],
   }),

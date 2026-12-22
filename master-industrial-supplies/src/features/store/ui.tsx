@@ -257,8 +257,8 @@ export function SiteFooter() {
           </a>
           <p className="mt-4 max-w-xs text-sm leading-7 text-secondary-foreground/60">
             {text(
-              "Industrial tools, safety equipment and workplace essentials for businesses in Libya.",
-              "عدد صناعية ومعدات سلامة ومستلزمات أماكن العمل للشركات في ليبيا.",
+              "Industrial tools, safety equipment and workplace essentials in Libya, for businesses and individuals.",
+              "عدد صناعية ومعدات سلامة ومستلزمات أماكن العمل في ليبيا، للشركات والأفراد.",
             )}
           </p>
           <p className="mt-5 text-xs text-secondary-foreground/50">

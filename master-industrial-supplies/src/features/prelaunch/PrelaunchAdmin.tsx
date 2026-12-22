@@ -7,6 +7,7 @@ import {
   categoryOptions,
   channelOptions,
   contactMethodOptions,
+  customerTypeOptions,
   frequencyOptions,
   labelOf,
   orderSizeOptions,
@@ -34,6 +35,7 @@ export function PrelaunchAdmin({ api }: { api: PrelaunchAdminApi }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [buyingFor, setBuyingFor] = useState("");
   const [sector, setSector] = useState("");
   const [status, setStatus] = useState("not_spam");
 
@@ -47,13 +49,14 @@ export function PrelaunchAdmin({ api }: { api: PrelaunchAdminApi }) {
             ? r.status !== "spam"
             : r.status === status)) &&
         (!category || r.categories.includes(category)) &&
+        (!buyingFor || r.customer_type === buyingFor) &&
         (!sector || r.sector === sector) &&
         (!q ||
           [r.contact_name, r.company, r.email, r.phone, r.city, r.needs, r.wish]
             .filter(Boolean)
             .some((v) => v!.toLowerCase().includes(q))),
     );
-  }, [rows, search, category, sector, status]);
+  }, [rows, search, category, buyingFor, sector, status]);
   const summary = useMemo(() => summarize(rows), [rows]);
 
   if (signups.isPending)
@@ -117,6 +120,12 @@ export function PrelaunchAdmin({ api }: { api: PrelaunchAdminApi }) {
           value={category}
           onChange={setCategory}
           options={categoryOptions}
+        />
+        <FilterSelect
+          label={text("Buying for", "يشتري لـ")}
+          value={buyingFor}
+          onChange={setBuyingFor}
+          options={customerTypeOptions}
         />
         <FilterSelect
           label={text("Sector", "القطاع")}
@@ -263,6 +272,11 @@ export function PrelaunchSummaryView({
       summary.byCategory,
       categoryOptions,
     ],
+    [
+      text("Buying for", "يشتري لـ"),
+      summary.byCustomerType,
+      customerTypeOptions,
+    ],
     [text("Sectors", "القطاعات"), summary.bySector, sectorOptions],
     [text("Cities", "المدن"), summary.byCity.slice(0, 10), null],
     ...(compact
@@ -387,6 +401,10 @@ function SignupDetail({
     ],
     [text("Email", "البريد"), row.email ?? "—"],
     [text("Phone", "الهاتف"), row.phone ?? "—"],
+    [
+      text("Buying for", "يشتري لـ"),
+      labelOf(customerTypeOptions, row.customer_type, lang),
+    ],
     [text("Company", "الشركة"), row.company ?? "—"],
     [text("City", "المدينة"), row.city],
     [text("Sector", "القطاع"), labelOf(sectorOptions, row.sector, lang)],

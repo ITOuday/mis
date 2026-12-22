@@ -15,6 +15,7 @@ import {
   contactMethodOptions,
   frequencyOptions,
   orderSizeOptions,
+  customerTypeOptions,
   sectorOptions,
   type Option,
 } from "./options";
@@ -35,6 +36,7 @@ export type SignupSubmitter = (
 ) => Promise<SignupSubmitResult>;
 
 const fieldNames: Record<string, [string, string]> = {
+  customer_type: ["who you are buying for", "لمن تشتري"],
   name: ["name", "الاسم"],
   email: ["email", "البريد الإلكتروني"],
   phone: ["phone number", "رقم الهاتف"],
@@ -131,6 +133,7 @@ export function PrelaunchPage({
     setError("");
     const result = await send(
       {
+        customer_type: value("customer_type"),
         name: value("name"),
         email: value("email"),
         phone: value("phone"),
@@ -224,14 +227,14 @@ export function PrelaunchPage({
           </p>
           <h1 className="mt-3 max-w-3xl font-display text-3xl font-bold uppercase leading-tight sm:text-5xl">
             {text(
-              "Industrial & workplace supplies for businesses in Libya",
-              "مستلزمات صناعية ومهنية للشركات في ليبيا",
+              "Industrial & workplace supplies in Libya, for businesses and individuals",
+              "مستلزمات صناعية ومهنية في ليبيا، للشركات والأفراد",
             )}
           </h1>
           <p className="mt-4 max-w-2xl text-secondary-foreground/75 sm:text-lg">
             {text(
-              "We are preparing our shop. Tell us what your business needs: we will stock the right products and contact you as soon as we open.",
-              "نجهّز متجرنا الآن. أخبرنا بما يحتاجه عملك: سنوفر المنتجات المناسبة ونتواصل معك فور افتتاحنا.",
+              "We are preparing our shop. Tell us what you need, for your business or for yourself: we will stock the right products and contact you as soon as we open.",
+              "نجهّز متجرنا الآن. أخبرنا بما تحتاجه، لعملك أو لنفسك: سنوفر المنتجات المناسبة ونتواصل معك فور افتتاحنا.",
             )}
           </p>
           <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-3">
@@ -305,6 +308,31 @@ export function PrelaunchPage({
               </div>
 
               <Fieldset legend={text("About you", "عنك")}>
+                <div
+                  role="radiogroup"
+                  aria-label={text("Who are you buying for? *", "لمن تشتري؟ *")}
+                >
+                  <p className="mb-2 text-sm">
+                    {text("Who are you buying for? *", "لمن تشتري؟ *")}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {customerTypeOptions.map((o) => (
+                      <label
+                        key={o.value}
+                        className="flex min-h-11 cursor-pointer items-center gap-3 border border-border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                      >
+                        <input
+                          type="radio"
+                          name="customer_type"
+                          value={o.value}
+                          required
+                          className="size-4 accent-primary"
+                        />
+                        {lang === "ar" ? o.ar : o.en}
+                      </label>
+                    ))}
+                  </div>
+                </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label={text("Your name *", "اسمك *")}>
                     <input
@@ -316,7 +344,7 @@ export function PrelaunchPage({
                       className={input}
                     />
                   </Field>
-                  <Field label={text("Company", "الشركة")}>
+                  <Field label={text("Company (if any)", "الشركة (إن وجدت)")}>
                     <input
                       name="company"
                       maxLength={150}
@@ -364,7 +392,7 @@ export function PrelaunchPage({
                       className={input}
                     />
                   </Field>
-                  <Field label={text("Sector", "القطاع")}>
+                  <Field label={text("Sector (if any)", "القطاع (إن وجد)")}>
                     <Select name="sector" options={sectorOptions} />
                   </Field>
                 </div>

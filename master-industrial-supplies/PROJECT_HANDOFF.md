@@ -1226,6 +1226,13 @@ email **later**, short required fields plus a required "What do you need most?" 
 - **Edge Function `prelaunch-email` v1 deployed (2026-12-22, approved by the owner)**, `verify_jwt =
   false`, no new secrets. Smoke tests: OPTIONS 200, GET 405, malformed id 400, unknown id 404 (the
   claim ran, so the Resend settings are present; no email sent). No other function re-deployed.
+- **Businesses and individuals (owner, 2026-12-22, branch `claude/prelaunch-b2c`):** the shop serves
+  B2B and B2C. The form now asks "Who are you buying for?" (business or organization / myself),
+  required on the page and stored as `customer_type` (migration `20261222120000_prelaunch_customer_type`,
+  nullable so older pages keep working; rollback in `supabase/rollback/`). Company and sector are
+  marked "(if any)". Wording updated on `/join`, its meta description, the thank-you email (needs a
+  re-deploy of `prelaunch-email`), the store footer, the account page and the delivery page. Admin:
+  "Buying for" count, filter, detail line and CSV column `buying_for`. pgTAP `prelaunch_signups` 69/69.
 
 ## Not implemented yet
 

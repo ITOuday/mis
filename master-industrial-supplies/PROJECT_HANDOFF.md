@@ -1246,6 +1246,14 @@ email **later**, short required fields plus a required "What do you need most?" 
   is not open, sign-up creates no obligation, and the terms of sale will be published before orders
   are accepted. Not legal advice: the owner should have both reviewed. The delivery and returns
   pages (hidden before launch) still carry demo wording and need the owner's real policies.
+- **`/join` opened to the public (2026-12-22, approved by the owner):** Vercel Deployment Protection
+  → Vercel Authentication scope changed from **All Deployments** (`all`) back to **Standard**
+  (`all_except_custom_domains`). `masteris.ly` (and `www`, 308 to the apex) is now public; preview
+  and `*.vercel.app` deployment URLs stay behind the Vercel login. Checked in a browser at 390 px
+  and 1280 px: `/`, `/shop` and `/cart` go to `/join`; `/join`, `/privacy`, `/terms` load; no cart
+  link. `VITE_SITE_LAUNCHED` is not set, so the launch gate stays on. Undo: set the scope back to
+  All Deployments. Reminder: the Hobby plan is for non-commercial use; move to Pro before (or as
+  part of) the commercial launch.
 
 ## Not implemented yet
 

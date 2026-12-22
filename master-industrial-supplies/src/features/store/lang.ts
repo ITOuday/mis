@@ -5,6 +5,8 @@ import type { Lang } from "./catalog";
 // localStorage copy is still read once to migrate earlier visitors.
 
 export const LANG_COOKIE = "mis-lang";
+/** Language for visitors who have not chosen one yet. */
+export const DEFAULT_LANG: Lang = "ar";
 const ONE_YEAR = 60 * 60 * 24 * 365;
 
 export function parseLang(value: unknown): Lang | null {

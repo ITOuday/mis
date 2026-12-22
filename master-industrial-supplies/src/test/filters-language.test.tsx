@@ -16,6 +16,7 @@ import {
   langCookie,
   parseLang,
   readLangCookie,
+  DEFAULT_LANG,
 } from "@/features/store/lang";
 import { LanguageAccountSync } from "@/features/store/LanguageAccountSync";
 import { CatalogPage } from "@/features/store/CatalogPage";
@@ -54,6 +55,8 @@ describe("language cookie helpers", () => {
     expect(readLangCookie("a=1; mis-lang=ar; b=2")).toBe("ar");
     expect(readLangCookie("mis-lang=fr")).toBeNull();
     expect(readLangCookie("")).toBeNull();
+    // New visitors (no saved choice) get Arabic.
+    expect(DEFAULT_LANG).toBe("ar");
     expect(langCookie("ar")).toMatch(
       /^mis-lang=ar; Path=\/; Max-Age=\d+; SameSite=Lax$/,
     );

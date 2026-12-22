@@ -1254,6 +1254,11 @@ email **later**, short required fields plus a required "What do you need most?" 
   link. `VITE_SITE_LAUNCHED` is not set, so the launch gate stays on. Undo: set the scope back to
   All Deployments. Reminder: the Hobby plan is for non-commercial use; move to Pro before (or as
   part of) the commercial launch.
+- **Arabic by default (owner, 2026-12-22, branch `claude/arabic-default`):** visitors with no saved
+  language now get Arabic (RTL) on every page, from the server's first render
+  (`DEFAULT_LANG = "ar"` in `src/features/store/lang.ts`, used by `getPreferredLang`). A visitor who
+  switches to English keeps English (cookie `mis-lang`); signed-in customers keep the language
+  saved in their account. The owner chose to keep the pre-launch consent box **unticked**.
 
 ## Not implemented yet
 

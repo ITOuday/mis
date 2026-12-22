@@ -1223,6 +1223,9 @@ email **later**, short required fields plus a required "What do you need most?" 
   `submit_order_survey`, `submit_prelaunch_signup`, `submit_quote_request`,
   `unsubscribe_marketing`; claim/complete only service_role; admin functions authenticated only
   (role re-checked inside); contact source check includes `prelaunch`; 0 sign-ups.
+- **Edge Function `prelaunch-email` v1 deployed (2026-12-22, approved by the owner)**, `verify_jwt =
+  false`, no new secrets. Smoke tests: OPTIONS 200, GET 405, malformed id 400, unknown id 404 (the
+  claim ran, so the Resend settings are present; no email sent). No other function re-deployed.
 
 ## Not implemented yet
 

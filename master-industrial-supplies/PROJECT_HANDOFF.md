@@ -1233,6 +1233,11 @@ email **later**, short required fields plus a required "What do you need most?" 
   marked "(if any)". Wording updated on `/join`, its meta description, the thank-you email (needs a
   re-deploy of `prelaunch-email`), the store footer, the account page and the delivery page. Admin:
   "Buying for" count, filter, detail line and CSV column `buying_for`. pgTAP `prelaunch_signups` 69/69.
+  Hosted rollout (approved by the owner): guard (17 versions ending at `20261222090000`, no column,
+  0 sign-ups); dry run 69/69, nothing persisted; applied in one transaction and recorded as
+  `20261222120000 prelaunch_customer_type`; verified (check constraint, SECURITY DEFINER kept, anon
+  can still execute exactly the same 8 functions, RLS on, 0 sign-ups). `prelaunch-email` re-deployed
+  as v2 (`verify_jwt = false`); smoke tests 400/404, no email sent.
 
 ## Not implemented yet
 

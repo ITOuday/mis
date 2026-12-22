@@ -1,3 +1,4 @@
+import { newUuid } from "@/lib/uuid";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -66,7 +67,7 @@ export function PrelaunchPage({
     onCreated ??
     (client ? (id: string) => void requestThanksEmail(client, id) : null);
   // One key per sign-up: a retry after a network error cannot create a duplicate.
-  const key = useRef<string>(crypto.randomUUID());
+  const key = useRef<string>(newUuid());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{ email: string | null } | null>(null);

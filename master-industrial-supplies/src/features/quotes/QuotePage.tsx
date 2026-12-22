@@ -1,3 +1,4 @@
+import { newUuid } from "@/lib/uuid";
 import { useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, ClipboardList } from "lucide-react";
 import { useAuth } from "@/features/auth/useAuth";
@@ -39,7 +40,7 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
   const send: QuoteSubmitter | null =
     submit ?? (client ? (i, k) => submitQuote(client, i, k) : null);
   // One key per request: a retry after a network error cannot create a duplicate.
-  const key = useRef<string>(crypto.randomUUID());
+  const key = useRef<string>(newUuid());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{
@@ -202,7 +203,7 @@ export function QuotePage({ submit }: { submit?: QuoteSubmitter } = {}) {
                 <button
                   className="border px-5 py-3 text-sm font-semibold hover:border-primary"
                   onClick={() => {
-                    key.current = crypto.randomUUID();
+                    key.current = newUuid();
                     setSent(null);
                   }}
                 >

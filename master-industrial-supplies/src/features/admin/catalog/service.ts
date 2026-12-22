@@ -1,3 +1,4 @@
+import { newUuid } from "@/lib/uuid";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   checkImageFile,
@@ -588,7 +589,7 @@ export function supabaseCatalogAdminApi(
           .eq("kind", "image")
           .is("variant_id", null),
       )) ?? []) as Array<{ sort_order: number; is_primary: boolean }>;
-      const path = imageObjectPath(productId, type, crypto.randomUUID());
+      const path = imageObjectPath(productId, type, newUuid());
       const upload = await client.storage
         .from(BUCKET)
         .upload(path, file, { contentType: type, upsert: false });
@@ -720,7 +721,7 @@ export function supabaseCatalogAdminApi(
         !checkSvgLogo(new TextDecoder().decode(bytes))
       )
         throw new CatalogError("logo_unsafe");
-      const path = logoObjectPath(brand.id, type, crypto.randomUUID());
+      const path = logoObjectPath(brand.id, type, newUuid());
       const upload = await client.storage
         .from(LOGO_BUCKET)
         .upload(path, file, { contentType: type, upsert: false });

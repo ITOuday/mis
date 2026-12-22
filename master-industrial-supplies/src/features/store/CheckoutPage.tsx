@@ -1,3 +1,4 @@
+import { newUuid } from "@/lib/uuid";
 import { useContext, useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Banknote, CheckCircle2, LockKeyhole } from "lucide-react";
@@ -43,7 +44,7 @@ function idempotencyKeyFor(fingerprint: string) {
   } catch {
     /* Start a new attempt. */
   }
-  const key = crypto.randomUUID();
+  const key = newUuid();
   try {
     sessionStorage.setItem(
       attemptStorageKey,

@@ -1259,6 +1259,13 @@ email **later**, short required fields plus a required "What do you need most?" 
   (`DEFAULT_LANG = "ar"` in `src/features/store/lang.ts`, used by `getPreferredLang`). A visitor who
   switches to English keeps English (cookie `mis-lang`); signed-in customers keep the language
   saved in their account. The owner chose to keep the pre-launch consent box **unticked**.
+- **Older phones fix (2026-12-22, branch `claude/uuid-fallback`):** `/join`, `/quote` and checkout
+  crashed ("This page didn't load") on browsers without `crypto.randomUUID()` (Android WebView /
+  Chrome before 92, Safari before 15.4, some in-app browsers such as Facebook's on older phones).
+  New `src/lib/uuid.ts` (`newUuid()`) falls back to `crypto.getRandomValues`; used by the pre-launch
+  page, quote page, checkout and admin uploads. Found while recording the sign-up tutorial and
+  Facebook ad videos (made with Playwright against a local copy whose database calls were answered
+  in the browser; nothing reached production; the videos are not in the repository).
 
 ## Not implemented yet
 

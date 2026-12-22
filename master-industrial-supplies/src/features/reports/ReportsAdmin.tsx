@@ -3,6 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Money, button, useText } from "@/features/store/ui";
 import { useStore } from "@/features/store/state";
 import { ReportEmailPanel } from "./ReportEmailPanel";
+import { PrelaunchSummaryView } from "@/features/prelaunch/PrelaunchAdmin";
+import { usePrelaunchSignups } from "@/features/prelaunch/useSignups";
+import {
+  summarize,
+  type PrelaunchAdminApi,
+} from "@/features/prelaunch/service";
 import {
   change,
   presetRange,
@@ -21,9 +27,12 @@ import {
 export function ReportsAdmin({
   api,
   emailApi,
+  prelaunchApi,
   today,
 }: {
   api: ReportsApi;
+  /** Pre-launch sign-ups summary (omitted in tests that don't need it). */
+  prelaunchApi?: PrelaunchAdminApi | undefined;
   /** Monthly report email settings (omitted in tests that don't need it). */
   emailApi?: ReportEmailApi | undefined;
   /** Injectable for tests. */
@@ -89,7 +98,32 @@ export function ReportsAdmin({
           <Searches report={report.data} />
         </div>
       )}
+      {prelaunchApi && <PrelaunchSection api={prelaunchApi} />}
     </div>
+  );
+}
+
+/** All pre-launch sign-ups so far (not limited to the period above). */
+function PrelaunchSection({ api }: { api: PrelaunchAdminApi }) {
+  const text = useText();
+  const signups = usePrelaunchSignups(api);
+  return (
+    <Section
+      title={text(
+        "Pre-launch sign-ups (all time)",
+        "تسجيلات ما قبل الافتتاح (منذ البداية)",
+      )}
+    >
+      {signups.isPending ? (
+        <p role="status">{text("Loading…", "جارٍ التحميل…")}</p>
+      ) : signups.isError ? (
+        <p role="alert">
+          {text("Sign-ups could not be loaded.", "تعذر تحميل التسجيلات.")}
+        </p>
+      ) : (
+        <PrelaunchSummaryView summary={summarize(signups.data)} compact />
+      )}
+    </Section>
   );
 }
 
@@ -505,7 +539,8 @@ function Customers({ report }: { report: Report }) {
   const newContacts =
     (c.new_contacts["account"] ?? 0) +
     (c.new_contacts["order"] ?? 0) +
-    (c.new_contacts["quote"] ?? 0);
+    (c.new_contacts["quote"] ?? 0) +
+    (c.new_contacts["prelaunch"] ?? 0);
   const avg = (v: number | null) => (v === null ? "—" : `${v}/5`);
   return (
     <Section title={text("Customers & quotes", "العملاء وعروض الأسعار")}>

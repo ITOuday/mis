@@ -198,25 +198,25 @@ select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || 
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
              and has_function_privilege('anon', p.oid, 'EXECUTE')),
           array['public.get_order_survey', 'public.list_store_reviews', 'public.log_search', 'public.resubscribe_marketing',
-                'public.submit_order_survey', 'public.submit_quote_request', 'public.unsubscribe_marketing'],
-          'anon can execute only the token-based survey and unsubscribe functions, the quote request form, the search log and the public review list');
+                'public.submit_order_survey', 'public.submit_prelaunch_signup', 'public.submit_quote_request', 'public.unsubscribe_marketing'],
+          'anon can execute only the token-based survey and unsubscribe functions, the quote request and pre-launch forms, the search log and the public review list');
 select is((select array_agg(n.nspname || '.' || p.proname order by n.nspname || '.' || p.proname) from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname in ('public', 'app_private') and p.prosecdef
              and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
           array['app_private.contact_from_auth_user', 'app_private.sync_variant_stock_status', 'public.adjust_stock',
-                'public.admin_list_contacts', 'public.admin_report_email_settings', 'public.admin_reports',
+                'public.admin_delete_prelaunch_signup', 'public.admin_list_contacts', 'public.admin_report_email_settings', 'public.admin_reports',
                 'public.admin_send_report_now', 'public.admin_set_report_email', 'public.admin_set_winback_enabled', 'public.admin_unsubscribe_contact',
-                'public.admin_update_contact', 'public.admin_winback_overview', 'public.cancel_order',
-                'public.claim_marketing_email', 'public.claim_report_email', 'public.close_quote_request',
-                'public.complete_marketing_email', 'public.complete_report_email',
+                'public.admin_update_contact', 'public.admin_update_prelaunch_signup', 'public.admin_winback_overview', 'public.cancel_order',
+                'public.claim_marketing_email', 'public.claim_prelaunch_email', 'public.claim_report_email', 'public.close_quote_request',
+                'public.complete_marketing_email', 'public.complete_prelaunch_email', 'public.complete_report_email',
                 'public.get_order_survey', 'public.list_store_reviews', 'public.log_search', 'public.mark_order_delivered',
                 'public.mark_order_shipped', 'public.moderate_store_review', 'public.my_marketing_preference',
                 'public.my_store_review', 'public.place_order', 'public.queue_monthly_report', 'public.queue_winback_emails',
                 'public.record_failed_delivery', 'public.resubscribe_marketing', 'public.review_quote_request',
-                'public.set_my_marketing_preference', 'public.submit_order_survey', 'public.submit_quote_request',
+                'public.set_my_marketing_preference', 'public.submit_order_survey', 'public.submit_prelaunch_signup', 'public.submit_quote_request',
                 'public.submit_store_review', 'public.unsubscribe_marketing'],
-          'the only SECURITY DEFINER functions are the reviewed order, survey, quote, review, contact, marketing, report, report email, search log, adjust_stock and stock-band functions');
+          'the only SECURITY DEFINER functions are the reviewed order, survey, quote, review, contact, marketing, report, report email, search log, pre-launch, adjust_stock and stock-band functions');
 select ok((select not prosecdef and proconfig @> array['search_path=""']
            from pg_proc where oid = 'app_private.has_staff_role(public.staff_role[])'::regprocedure),
           'has_staff_role is SECURITY INVOKER with an empty search_path');

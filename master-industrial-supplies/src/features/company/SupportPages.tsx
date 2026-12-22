@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { StoreShell, button, input, panel, useText } from "@/features/store/ui";
 import { useAuth } from "@/features/auth/useAuth";
+import {
+  isOpenBeforeLaunch,
+  useLaunchRestricted,
+} from "@/features/launch/gate";
 import { MyOrders } from "@/features/orders/MyOrders";
 import { MarketingPreference } from "@/features/customers/MarketingPreference";
 
@@ -703,6 +707,13 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
           ),
         ],
         [
+          text("Pre-launch sign-ups", "التسجيل قبل الافتتاح"),
+          text(
+            "If you join our early list, we keep your answers (name, company, email, phone, city, sector, the products you need and how you buy) to plan our range and to contact you about the shop opening and its offers. We do this only because you ticked the consent box. With an email address, you also get one thank-you email and appear in our customer records. You can unsubscribe with the link in any email or ask us at contact@masteris.ly to delete your answers.",
+            "إذا انضممت إلى قائمتنا المبكرة، نحتفظ بإجاباتك (الاسم والشركة والبريد والهاتف والمدينة والقطاع والمنتجات التي تحتاجها وطريقة شرائك) لتخطيط منتجاتنا وللتواصل معك بشأن افتتاح المتجر وعروضه. نفعل ذلك فقط لأنك وافقت بوضع علامة في خانة الموافقة. إذا أدخلت بريداً إلكترونياً، تصلك رسالة شكر واحدة وتُضاف إلى سجلات العملاء لدينا. يمكنك إلغاء الاشتراك من الرابط في أي رسالة أو مراسلتنا على contact@masteris.ly لحذف إجاباتك.",
+          ),
+        ],
+        [
           text("Search statistics", "إحصاءات البحث"),
           text(
             "When you search the shop, we record the search words, the number of products found and the page language, without your name, account, IP address or any other identifier, to learn which products customers look for. These records are kept for about 13 months.",
@@ -772,6 +783,7 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
     },
   }[kind];
   const Icon = content.icon;
+  const restricted = useLaunchRestricted();
   return (
     <StoreShell title={content.title} trail={content.title} company>
       <div className="grid items-start gap-10 md:grid-cols-[240px_1fr]">
@@ -788,16 +800,18 @@ export function InformationPage({ kind }: { kind: InformationKind }) {
                 ["privacy", "Privacy", "الخصوصية"],
                 ["terms", "Website terms", "شروط الموقع"],
               ] as const
-            ).map(([path, en, ar]) => (
-              <a
-                key={path}
-                href={`/${path}`}
-                aria-current={kind === path ? "page" : undefined}
-                className="p-4 text-sm hover:text-primary aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:font-bold"
-              >
-                {text(en, ar)}
-              </a>
-            ))}
+            )
+              .filter(([path]) => !restricted || isOpenBeforeLaunch(`/${path}`))
+              .map(([path, en, ar]) => (
+                <a
+                  key={path}
+                  href={`/${path}`}
+                  aria-current={kind === path ? "page" : undefined}
+                  className="p-4 text-sm hover:text-primary aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:font-bold"
+                >
+                  {text(en, ar)}
+                </a>
+              ))}
           </nav>
         </aside>
         <article className="max-w-3xl">

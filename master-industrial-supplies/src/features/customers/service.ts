@@ -22,7 +22,7 @@ export type Contact = {
   company: string | null;
   city: string | null;
   locale: "en" | "ar";
-  source: "account" | "order" | "quote";
+  source: "account" | "order" | "quote" | "prelaunch";
   tags: string[];
   notes: string | null;
   subscribed: boolean;
@@ -104,7 +104,10 @@ export function parseContact(raw: Record<string, unknown>): Contact {
     company: str(raw["company"]),
     city: str(raw["city"]),
     locale: raw["locale"] === "ar" ? "ar" : "en",
-    source: source === "order" || source === "quote" ? source : "account",
+    source:
+      source === "order" || source === "quote" || source === "prelaunch"
+        ? source
+        : "account",
     tags: Array.isArray(raw["tags"])
       ? (raw["tags"] as unknown[]).filter(
           (t): t is string => typeof t === "string",

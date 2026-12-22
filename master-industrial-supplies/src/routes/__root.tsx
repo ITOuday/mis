@@ -3,12 +3,14 @@ import { AuthProvider } from "@/features/auth/AuthProvider";
 import { ReviewPromptMount } from "@/features/reviews/ReviewPrompt";
 import { LanguageAccountSync } from "@/features/store/LanguageAccountSync";
 import { getPreferredLang } from "@/features/store/preferredLang";
+import { LaunchGate } from "@/features/launch/LaunchGate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -145,6 +147,7 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const { lang } = Route.useLoaderData();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -152,8 +155,10 @@ function RootComponent() {
       <StoreProvider initialLang={lang}>
         <AuthProvider>
           <LanguageAccountSync />
-          <Outlet />
-          <ReviewPromptMount />
+          <LaunchGate pathname={pathname}>
+            <Outlet />
+            <ReviewPromptMount />
+          </LaunchGate>
         </AuthProvider>
         <Analytics
           mode={import.meta.env.PROD ? "production" : "development"}
